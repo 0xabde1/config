@@ -1,0 +1,11 @@
+#!/opt/homebrew/bin/lua
+
+-- Barre pilotée par studio.json : studio/engine.lua lit le design et monte les widgets.
+require("helpers")
+sbar = require("sketchybar")
+
+sbar.begin_config()
+require("studio.engine")
+sbar.end_config()
+
+sbar.event_loop()

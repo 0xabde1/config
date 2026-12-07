@@ -1,0 +1,162 @@
+# AeroSpace — généré par aero·studio (03/10/2026 08:58:56)
+# Clavier FR AZERTY : preset qwerty = touches par position physique.
+
+config-version = 2
+
+start-at-login = true
+
+persistent-workspaces = ['1', '2', '3', '4', '5']
+
+# Intégration sketchybar (toujours incluse)
+after-startup-command = ['exec-and-forget sketchybar']
+exec-on-workspace-change = ['/bin/bash', '-c',
+  'sketchybar --trigger aerospace_workspace_change FOCUSED_WORKSPACE=$AEROSPACE_FOCUSED_WORKSPACE'
+]
+
+enable-normalization-flatten-containers = true
+enable-normalization-opposite-orientation-for-nested-containers = true
+
+accordion-padding = 30
+default-root-container-layout = 'tiles'
+default-root-container-orientation = 'auto'
+
+# désactivé: téléportait la souris hors de Minecraft
+# on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
+
+automatically-unhide-macos-hidden-apps = false
+
+[key-mapping]
+    preset = 'qwerty'
+
+[gaps]
+    inner.horizontal = 5
+    inner.vertical   = 5
+    outer.left       = 3
+    outer.bottom     = 3
+    outer.right      = 3
+    outer.top        = [{ monitor."Built-in" = 5 }, 42]   # géré par sketchybar/apply.sh
+
+[mode.main.binding]
+    alt-0 = 'workspace 10'   # ⌥ à
+    alt-1 = 'workspace 1'   # ⌥ &
+    alt-2 = 'workspace 2'   # ⌥ é
+    alt-3 = 'workspace 3'   # ⌥ "
+    alt-4 = 'workspace 4'   # ⌥ '
+    alt-5 = 'workspace 5'   # ⌥ (
+    alt-6 = 'workspace 6'   # ⌥ §
+    alt-7 = 'workspace 7'   # ⌥ è
+    alt-8 = 'workspace 8'   # ⌥ !
+    alt-9 = 'workspace 9'   # ⌥ ç
+    alt-a = 'close'   # ⌥ Q
+    alt-b = 'balance-sizes'   # ⌥ B
+    alt-backtick = 'focus-back-and-forth'   # ⌥ <
+    alt-comma = 'layout accordion horizontal vertical'   # ⌥ ;
+    alt-d = "exec-and-forget osascript -e 'tell application \"System Events\" to key code 49 using {command down}' "   # Super+D : launcher (Spotlight)
+    alt-down = 'focus down'   # ⌥ ↓
+    alt-e = 'layout tiles accordion'   # ⌥ E
+    alt-enter = '''exec-and-forget osascript -e 'if application "Ghostty" is running then' -e 'tell application "Ghostty" to new window' -e 'else' -e 'tell application "Ghostty" to activate' -e 'end if' '''   # Super+Return : nouvelle fenêtre Ghostty (AppleScript natif, sans délai)
+    alt-equal = 'resize smart +50'   # ⌥ -
+    alt-f = 'fullscreen'   # ⌥ F
+    alt-h = 'focus left'   # ⌥ H
+    alt-j = 'focus down'   # ⌥ J
+    alt-k = 'focus up'   # ⌥ K
+    alt-l = 'focus right'   # ⌥ L
+    alt-left = 'focus left'   # ⌥ ←
+    alt-minus = 'resize smart -50'   # ⌥ )
+    alt-period = 'focus-monitor --wrap-around next'   # ⌥ :
+    alt-r = 'mode resize'   # ⌥ R
+    alt-right = 'focus right'   # ⌥ →
+    alt-semicolon = 'macos-native-minimize'   # ⌥ M
+    alt-slash = 'layout tiles horizontal vertical'   # ⌥ =
+    alt-tab = 'workspace-back-and-forth'   # ⌥ ⇥
+    alt-up = 'focus up'   # ⌥ ↑
+    alt-shift-0 = 'move-node-to-workspace 10 --focus-follows-window'   # ⌥⇧ à
+    alt-shift-1 = 'move-node-to-workspace 1 --focus-follows-window'   # ⌥⇧ &
+    alt-shift-2 = 'move-node-to-workspace 2 --focus-follows-window'   # ⌥⇧ é
+    alt-shift-3 = 'move-node-to-workspace 3 --focus-follows-window'   # ⌥⇧ "
+    alt-shift-4 = 'move-node-to-workspace 4 --focus-follows-window'   # ⌥⇧ '
+    alt-shift-5 = 'move-node-to-workspace 5 --focus-follows-window'   # ⌥⇧ (
+    alt-shift-6 = 'move-node-to-workspace 6 --focus-follows-window'   # ⌥⇧ §
+    alt-shift-7 = 'move-node-to-workspace 7 --focus-follows-window'   # ⌥⇧ è
+    alt-shift-8 = 'move-node-to-workspace 8 --focus-follows-window'   # ⌥⇧ !
+    alt-shift-9 = 'move-node-to-workspace 9 --focus-follows-window'   # ⌥⇧ ç
+    alt-shift-comma = 'move-workspace-to-monitor --wrap-around next'   # ⌥⇧ ;
+    alt-shift-down = 'move down'   # ⌥⇧ ↓
+    alt-shift-f = 'macos-native-fullscreen'   # ⌥⇧ F
+    alt-shift-h = 'move left'   # ⌥⇧ H
+    alt-shift-j = 'move down'   # ⌥⇧ J
+    alt-shift-k = 'move up'   # ⌥⇧ K
+    alt-shift-l = 'move right'   # ⌥⇧ L
+    alt-shift-left = 'move left'   # ⌥⇧ ←
+    alt-shift-r = 'mode service'   # ⌥⇧ R
+    alt-shift-right = 'move right'   # ⌥⇧ →
+    alt-shift-space = 'layout floating tiling'   # ⌥⇧ espace
+    alt-shift-tab = 'move-node-to-monitor --wrap-around next'   # ⌥⇧ ⇥
+    alt-shift-up = 'move up'   # ⌥⇧ ↑
+
+[mode.resize.binding]
+    enter = 'mode main'   # ↩
+    equal = 'resize smart +50'   # -
+    esc = 'mode main'   # esc
+    h = 'resize width -50'   # H
+    j = 'resize height +50'   # J
+    k = 'resize height -50'   # K
+    l = 'resize width +50'   # L
+    minus = 'resize smart -50'   # )
+    shift-h = 'resize width -100'   # ⇧ H
+    shift-j = 'resize height +100'   # ⇧ J
+    shift-k = 'resize height -100'   # ⇧ K
+    shift-l = 'resize width +100'   # ⇧ L
+
+[mode.service.binding]
+    b = ['balance-sizes', 'mode main']   # B
+    backspace = ['close-all-windows-but-current', 'mode main']   # ⌫
+    esc = ['reload-config', 'mode main']   # esc
+    f = ['layout floating tiling', 'mode main']   # toggle flottant
+    r = ['flatten-workspace-tree', 'mode main']   # reset de l'arbre
+    alt-shift-h = ['join-with left', 'mode main']   # ⌥⇧ H
+    alt-shift-j = ['join-with down', 'mode main']   # ⌥⇧ J
+    alt-shift-k = ['join-with up', 'mode main']   # ⌥⇧ K
+    alt-shift-l = ['join-with right', 'mode main']   # ⌥⇧ L
+
+[[on-window-detected]]
+    if.app-id = 'com.apple.systempreferences'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-id = 'com.apple.finder'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-id = 'com.apple.ActivityMonitor'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-id = 'com.apple.calculator'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-id = 'com.apple.systemuiserver'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-id = 'com.hnc.Discord'
+    run = ['layout tiling', 'move-node-to-workspace 1']
+
+# Musique / Spotify : workspace 9 dédié (largeur minimum ~980 px → débordait en colonne)
+[[on-window-detected]]
+    if.app-id = 'com.apple.Music'
+    run = 'move-node-to-workspace 9'
+
+[[on-window-detected]]
+    if.app-id = 'com.spotify.client'
+    run = 'move-node-to-workspace 9'
+
+# Minecraft : launcher flottant, jeu (java) tuilé comme le terminal
+[[on-window-detected]]
+    if.app-id = 'com.mojang.minecraftlauncher'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-name-regex-substring = '^java$'
+    run = 'layout tiling'

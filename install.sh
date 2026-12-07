@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/TONUSER/terminal-config.git}"
+REPO_URL="${REPO_URL:-https://github.com/0xabde1/config.git}"
 REPO_DIR="${REPO_DIR:-$HOME/.terminal-config}"
 
 log() { printf "\033[1;32m[bootstrap]\033[0m %s\n" "$*"; }

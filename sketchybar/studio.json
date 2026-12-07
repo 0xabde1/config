@@ -1,0 +1,198 @@
+{
+  "bar": {
+    "blur": 0,
+    "border": 1,
+    "gap": 6,
+    "height": 28,
+    "margin": 8,
+    "pad": 10,
+    "radius": 14,
+    "shadow": false,
+    "yOffset": 6,
+    "island": 26,
+    "topmost": "on"
+  },
+  "layout": "islands",
+  "name": "Obsidienne",
+  "spaces": {
+    "count": 10,
+    "focus": "pill",
+    "showEmpty": false,
+    "style": "dots"
+  },
+  "theme": {
+    "alpha": 64,
+    "colors": {
+      "accent": "#b9b2ff",
+      "accentFg": "#15151d",
+      "bg": "#15151d",
+      "blue": "#7ab8ff",
+      "border": "#ffffff",
+      "fg": "#ececf4",
+      "green": "#7ee08a",
+      "magenta": "#d0a6ff",
+      "muted": "#9c9cb2",
+      "name": "Obsidienne",
+      "orange": "#ffa45c",
+      "red": "#ff6b6b",
+      "surface": "#2c2c3a",
+      "teal": "#6fe3d1",
+      "yellow": "#ffd166"
+    },
+    "font": "JetBrainsMono Nerd Font",
+    "iconsColored": false,
+    "preset": "obsidienne",
+    "size": 12,
+    "borderAlpha": 14,
+    "popupBg": "#15151d",
+    "popupAlpha": 72,
+    "popupBlur": 50
+  },
+  "v": 1,
+  "widgets": [
+    {
+      "color": "fg",
+      "id": "apple",
+      "label": true,
+      "on": true,
+      "side": "left",
+      "group": "logo"
+    },
+    {
+      "color": "fg",
+      "id": "spaces",
+      "label": true,
+      "on": true,
+      "side": "left",
+      "group": "spaces"
+    },
+    {
+      "color": "blue",
+      "id": "front_app",
+      "label": true,
+      "on": true,
+      "side": "left",
+      "group": "app"
+    },
+    {
+      "color": "fg",
+      "id": "menus",
+      "label": true,
+      "on": true,
+      "side": "left",
+      "group": "app"
+    },
+    {
+      "color": "accent",
+      "id": "mode",
+      "label": true,
+      "on": true,
+      "side": "left",
+      "group": "app"
+    },
+    {
+      "color": "red",
+      "id": "media",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "info"
+    },
+    {
+      "color": "yellow",
+      "id": "weather",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "info"
+    },
+    {
+      "color": "blue",
+      "id": "cpu",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "sys"
+    },
+    {
+      "color": "green",
+      "id": "ram",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "sys"
+    },
+    {
+      "color": "magenta",
+      "id": "disk",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "sys"
+    },
+    {
+      "color": "fg",
+      "id": "net",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "sys"
+    },
+    {
+      "color": "teal",
+      "id": "wifi",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "ctl"
+    },
+    {
+      "color": "blue",
+      "id": "bt",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "ctl"
+    },
+    {
+      "color": "teal",
+      "id": "volume",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "ctl"
+    },
+    {
+      "color": "green",
+      "id": "battery",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "ctl"
+    },
+    {
+      "color": "muted",
+      "id": "kbd",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "clock"
+    },
+    {
+      "color": "muted",
+      "id": "date",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "clock"
+    },
+    {
+      "color": "fg",
+      "id": "time",
+      "label": true,
+      "on": true,
+      "side": "right",
+      "group": "clock"
+    }
+  ]
+}

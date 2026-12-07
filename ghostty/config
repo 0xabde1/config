@@ -1,0 +1,70 @@
+# ╔══════════════════════════════════════════════╗
+# ║  Ghostty — réglé pour AeroSpace (tiling WM)   ║
+# ╚══════════════════════════════════════════════╝
+
+# ── Police ──
+
+# ── Thème / couleurs ──
+
+# >>> ghostty-studio (apparence) — généré par ghostty·studio
+font-family = Hack Nerd Font Mono
+font-size = 13
+font-thicken = true
+adjust-cell-height = 15%
+theme = Catppuccin Mocha
+foreground = #ebefff
+cursor-color = #ffffff
+background-opacity = 0.40
+background-blur = false
+window-padding-x = 7
+window-padding-y = 4
+window-padding-balance = true
+macos-titlebar-style = hidden
+unfocused-split-opacity = 1
+cursor-style = bar
+cursor-style-blink = true
+minimum-contrast = 3.0
+# <<< ghostty-studio
+
+window-colorspace = display-p3
+
+# ── Fenêtre (optimisé tiling) ──
+# Titlebar cachée : fenêtres propres qui tuilent au ras dans AeroSpace
+window-padding-color = background
+# Pas d'overlay de dimensions quand AeroSpace redimensionne (sinon ça flashe)
+resize-overlay = never
+# Garde l'état des fenêtres entre les sessions
+window-save-state = always
+# Split non-focus légèrement estompé
+
+# ── Curseur ──
+mouse-hide-while-typing = true
+
+# ── Confort ──
+# Option reste Option (taper {} [] | @ sur clavier FR)
+macos-option-as-alt = false
+copy-on-select = clipboard
+confirm-close-surface = false
+clipboard-paste-protection = true
+scrollback-limit = 10000
+
+# ── Intégration shell (zsh) ──
+shell-integration = zsh
+shell-integration-features = cursor,sudo,title
+
+# ── Quick terminal (scratchpad déroulant, façon Hyprland) ──
+# Cmd + é (touche sous Échap) fait descendre un terminal rapide par le haut
+keybind = global:cmd+grave_accent=toggle_quick_terminal
+quick-terminal-position = top
+quick-terminal-animation-duration = 0.15
+quick-terminal-screen = mouse
+
+# ── Splits internes (Cmd, pas de conflit avec alt d'AeroSpace) ──
+keybind = cmd+d=new_split:right
+keybind = cmd+shift+d=new_split:down
+keybind = cmd+w=close_surface
+keybind = cmd+h=goto_split:left
+keybind = cmd+j=goto_split:bottom
+keybind = cmd+k=goto_split:top
+keybind = cmd+l=goto_split:right
+keybind = cmd+enter=toggle_split_zoom
