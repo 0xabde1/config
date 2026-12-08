@@ -4,9 +4,10 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/0xabde1/config/main/install.sh)"
 #   ./install.sh [options] [composants]
 #
-# Dans un vrai terminal, l'installation se déroule en plein écran : une scène
-# d'ouverture, puis un tableau de bord (logo animé, journal, progression). À la
-# sortie, le journal complet est réaffiché dans le terminal normal.
+# Dans un vrai terminal, l'installation se déroule en plein écran, dans une seule
+# scène continue : le logo s'allume, reste au centre pendant tout le travail (le
+# journal défile en fond, derrière lui), puis conclut. À la sortie, le journal
+# complet est réaffiché dans le terminal normal.
 #
 # Compatible avec le bash 3.2 livré par macOS : pas de tableaux associatifs, et
 # toujours ${VAR} avant un caractère non-ASCII (bash 3.2 l'avale dans le nom).
@@ -22,40 +23,32 @@ TAGLINE="tiling · barre · terminal · shell"
 DRY_RUN=0
 ASSUME_YES=0
 ANIMATE=1       # indicateurs animés
-WANT_FULL=1     # tableau de bord plein écran
-INTRO=1         # scènes d'ouverture et de fin
+WANT_FULL=1     # scène plein écran
+INTRO=1         # ouverture et final de la scène
 SELECTED=""
 SRC=""          # dossier du dépôt, fixé par locate_repo
 WARNINGS=0
 TODO=""         # étapes manuelles rappelées dans le bilan
 STEP_N=0
 STEP_TOTAL=0
-STEP_NAME=""
-PERCENT=0       # avancement réel
-SHOWN=0         # avancement affiché, qui rattrape PERCENT image par image
 SPIN_PID=""
+KEEPALIVE_PID=""  # boucle qui garde sudo ouvert pendant l'installation de Homebrew
 TASK_LOG=""     # sortie de la tâche en cours, montrée seulement en cas d'échec
 START_TIME=$SECONDS
 
-# État du plein écran.
-FULL=0          # 1 tant que l'écran alternatif est actif
+# État de la scène plein écran.
+STAGE=0         # 1 tant que l'écran alternatif est actif
+STAGE_PID=""    # processus awk qui dessine la scène
+EVENTS=""       # fichier d'événements lu par la scène
+TRANSCRIPT=""   # journal rejoué à la sortie du plein écran
+SAVED_STTY=""
+STAGE_BG=""     # couleur de fond imposée à la scène, vide = celle du terminal
+T0=0
 ROWS=0
 COLS=0
-BAR_W=10        # largeur de la barre de progression
-TRANSCRIPT=""   # journal rejoué à la sortie du plein écran
 RESIZED=0
 INTERRUPTED=0
 DYING=0
-MINI=()         # images de la planète de l'en-tête
-MINI_N=0
-MINI_I=0
-TITLE_F=()      # images du reflet qui traverse le titre de l'en-tête
-TITLE_N=0
-SHINE_I=0
-TICKS=0
-TITLE_ART=""
-RULE=""
-HEADER_ROWS=7
 
 # ───────────────────────────── affichage ─────────────────────────────
 
@@ -72,8 +65,10 @@ fi
 GRADIENT="29 35 41 42 48 84"
 SPINNER="⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏"
 GC=""           # dernière couleur calculée par gradient_at
+TAB=$'\t'
 
 animated() { [ "$ANIMATE" -eq 1 ]; }
+staged()   { [ "$STAGE" -eq 1 ]; }
 pause()    { if animated; then sleep "$1"; fi; }
 
 # Place dans GC la couleur du dégradé à la position $1 sur $2 (sans sous-shell).
@@ -90,52 +85,63 @@ gradient_at() {
   GC=$'\033[38;5;'"$1"m
 }
 
-cursor_off()  { if animated; then printf '\033[?25l'; fi; }
-cursor_on()   { if animated; then printf '\033[?25h'; fi; }
-# En plein écran le curseur reste masqué, sauf pendant une question.
-hide_cursor() { cursor_off; }
-show_cursor() { if [ "$FULL" -eq 0 ]; then cursor_on; fi; }
+hide_cursor() { if animated; then printf '\033[?25l'; fi; }
+show_cursor() { if animated && ! staged; then printf '\033[?25h'; fi; }
 
 # Ajoute une ligne au journal rejoué à la sortie du plein écran.
 record() {
   if [ -n "$TRANSCRIPT" ]; then printf '%s\n' "$1" >>"$TRANSCRIPT"; fi
 }
 
-# Affiche une ligne et la garde dans le journal.
-emit() {
-  printf '%s\n' "$1"
-  record "$1"
+# Envoie un événement à la scène (champs séparés par des tabulations).
+event() {
+  if [ "$RESIZED" -eq 1 ]; then stage_restart; fi
+  printf '%s\n' "$1" >>"$EVENTS"
 }
 
-# La coche apparaît en blanc vif avant de prendre sa couleur.
+# emit LIGNE_COLORÉE TEXTE_BRUT : en mode ligne, affiche la première ; en plein
+# écran, la garde pour le journal final et envoie la seconde au fond de la scène.
+emit() {
+  if staged; then
+    record "$1"
+    event "L$TAB${2//$TAB/ }"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+# En mode ligne, la coche apparaît en blanc vif avant de prendre sa couleur.
 ok() {
-  if animated; then
+  if animated && ! staged; then
     printf '  %s%s✓%s %s' "$B" "$WHT" "$R" "$*"
-    tick
     sleep 0.05
     printf '\r\033[K'
   fi
-  emit "  ${GRN}✓${R} $*"
+  emit "  ${GRN}✓${R} $*" "✓ $*"
 }
-info() { emit "  ${D}·${R} $*"; tick; }
-warn() { emit "  ${YLW}!${R} $*"; WARNINGS=$((WARNINGS + 1)); }
+info() { emit "  ${D}·${R} $*" "· $*"; }
+warn() {
+  emit "  ${YLW}!${R} $*" "! $*"
+  WARNINGS=$((WARNINGS + 1))
+  if staged; then event "W"; fi
+}
 todo() { TODO="${TODO}${1}"$'\n'; }
 
 die() {
-  if [ "$FULL" -eq 1 ] && [ "$INTRO" -eq 1 ] && [ "$DYING" -eq 0 ]; then
+  emit "" ""
+  emit "  ${RED}${B}✗ $*${R}" "✗ $*"
+  if staged && [ "$DYING" -eq 0 ]; then
     DYING=1
-    printf '\033[r\033[2J'
-    scene fail "✗ échec" 7 red
+    if [ "$INTRO" -eq 1 ]; then stage_end fail "✗ échec" 7; else stage_end plain; fi
   fi
-  emit ""
-  emit "  ${RED}${B}✗ $*${R}"
   exit 1
 }
 
 cleanup() {
   if [ -n "$SPIN_PID" ]; then kill "$SPIN_PID" 2>/dev/null || true; fi
+  sudo_release
   leave_fullscreen
-  cursor_on
+  if animated; then printf '\033[?25h'; fi
   if [ "$INTERRUPTED" -eq 1 ]; then printf '\n  %s✗ interrompu%s\n' "$RED$B" "$R"; fi
   if [ -n "$TASK_LOG" ]; then rm -f "$TASK_LOG"; fi
   return 0
@@ -191,39 +197,52 @@ EOF
   show_cursor
 }
 
-# Titre d'étape : la jauge se remplit segment par segment, puis le nom s'écrit.
+# Titre d'étape avec sa jauge : ━━━━──── 3/7  Titre
 step() {
   local i=1 line="  " seg
   STEP_N=$((STEP_N + 1))
-  STEP_NAME="$*"
-  PERCENT=$(( (STEP_N - 1) * 100 / STEP_TOTAL ))
-  SHINE_I=0
-  emit ""
-  printf '  '
+  while [ "$i" -le "$STEP_TOTAL" ]; do
+    if [ "$i" -le "$STEP_N" ]; then
+      gradient_at "$i" "$STEP_TOTAL"
+      line="$line${GC}━━"
+    else
+      line="$line$R${D}──"
+    fi
+    i=$((i + 1))
+  done
+  line="$line$R $D$STEP_N/$STEP_TOTAL$R  $B$*$R"
+
+  if staged; then
+    record ""
+    record "$line"
+    event "S$TAB$STEP_N$TAB$STEP_TOTAL$TAB$*$TAB$(( (STEP_N - 1) * 100 / STEP_TOTAL ))"
+    event "L${TAB}── $STEP_N/$STEP_TOTAL  $*"
+    return 0
+  fi
+
+  # Mode ligne : la jauge se remplit segment par segment, puis le nom s'écrit.
+  printf '\n  '
+  i=1
   while [ "$i" -le "$STEP_TOTAL" ]; do
     if [ "$i" -le "$STEP_N" ]; then
       gradient_at "$i" "$STEP_TOTAL"
       seg="${GC}━━"
+      printf '%s' "$seg"
+      pause 0.03
     else
-      seg="$R${D}──"
+      printf '%s' "$R${D}──"
     fi
-    printf '%s' "$seg"
-    line="$line$seg"
-    if [ "$i" -le "$STEP_N" ]; then tick; pause 0.03; fi
     i=$((i + 1))
   done
   printf '%s %s%s/%s%s  %s' "$R" "$D" "$STEP_N" "$STEP_TOTAL" "$R" "$B"
   typewrite "$*"
   printf '%s\n' "$R"
-  record "$line$R $D$STEP_N/$STEP_TOTAL$R  $B$*$R"
-  footer
 }
 
 # Exécute une commande, ou l'affiche seulement en mode --dry-run.
 run() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    emit "  $D\$ $*$R"
-    tick
+    emit "  $D\$ $*$R" "\$ $*"
   else
     "$@"
   fi
@@ -246,14 +265,32 @@ bounce() {
   TRACK="$TRACK$R"
 }
 
-# Dessine une image de l'indicateur d'attente : roue, glissière, libellé, chrono.
+# Mode ligne : une image de l'indicateur d'attente (roue, glissière, libellé, chrono).
 spin_frame() {
   local frame="$1" label="$2" count="$3" elapsed="$4"
   gradient_at $((count % 6 + 1)) 6
   bounce "$count"
   printf '\r\033[K  %s%s%s %s %s' "$GC" "$frame" "$R" "$TRACK" "$label"
   if [ "$elapsed" -ge 3 ]; then printf ' %s%ss%s' "$D" "$elapsed" "$R"; fi
-  tick
+}
+
+# Attend la fin du processus $1 et renvoie son code. Un redimensionnement de la
+# fenêtre interrompt wait : la scène est alors relancée à la nouvelle taille.
+stage_wait() {
+  local pid="$1" rc
+  while :; do
+    rc=0
+    wait "$pid" 2>/dev/null || rc=$?
+    if [ "$RESIZED" -eq 1 ]; then stage_restart; fi
+    if kill -0 "$pid" 2>/dev/null; then continue; fi
+    if [ "$rc" -gt 128 ]; then
+      # wait avait été interrompu juste avant la fin : on relit le vrai code.
+      rc=0
+      wait "$pid" 2>/dev/null || rc=$?
+      if [ "$rc" -eq 127 ]; then rc=0; fi
+    fi
+    return "$rc"
+  done
 }
 
 # spin "libellé" commande… : lance la commande en tâche de fond derrière un
@@ -264,9 +301,13 @@ spin() {
   local label="$1" rc=0 began=$SECONDS frame count=0
   shift
   if [ "$DRY_RUN" -eq 1 ]; then
-    emit "  $D\$ $*$R"
-    if animated; then
-      # Rien n'est lancé, mais l'indicateur tourne un instant pour l'aperçu.
+    emit "  $D\$ $*$R" "\$ $*"
+    # Rien n'est lancé, mais l'indicateur tourne un instant pour l'aperçu.
+    if staged; then
+      event "T$TAB$label"
+      sleep 0.3
+      event "E"
+    elif animated; then
       for frame in ⠋ ⠙ ⠹ ⠸; do
         spin_frame "$frame" "$label" "$count" 0
         count=$((count + 1))
@@ -277,8 +318,16 @@ spin() {
     ok "$label"
     return 0
   fi
+
   [ -n "$TASK_LOG" ] || TASK_LOG="$(mktemp -t config-install.XXXXXX)"
-  if ! animated; then
+  if staged; then
+    event "T$TAB$label"
+    "$@" >"$TASK_LOG" 2>&1 &
+    SPIN_PID=$!
+    stage_wait "$SPIN_PID" || rc=$?
+    SPIN_PID=""
+    event "E"
+  elif ! animated; then
     "$@" >"$TASK_LOG" 2>&1 || rc=$?
   else
     "$@" >"$TASK_LOG" 2>&1 &
@@ -297,10 +346,11 @@ spin() {
     printf '\r\033[K'
     show_cursor
   fi
+
   if [ "$rc" -eq 0 ]; then
     ok "$label"
   else
-    emit "  ${RED}✗${R} $label"
+    emit "  ${RED}✗${R} $label" "✗ $label"
   fi
   return "$rc"
 }
@@ -309,7 +359,7 @@ spin() {
 task() {
   local label="$1" line
   if ! spin "$@"; then
-    tail -n 15 "$TASK_LOG" | while IFS= read -r line; do emit "    $D$line$R"; done
+    tail -n 15 "$TASK_LOG" | while IFS= read -r line; do emit "    $D$line$R" "  $line"; done
     die "échec : $label"
   fi
 }
@@ -322,11 +372,16 @@ confirm() {
     warn "pas de terminal pour demander « $1 » : étape passée (relance avec --yes pour l'accepter)"
     return 1
   fi
-  printf '  %s?%s %s %s[o/N]%s ' "$CYN" "$R" "$1" "$D" "$R"
-  cursor_on
-  IFS= read -r answer </dev/tty || answer=""
-  if [ "$FULL" -eq 1 ]; then cursor_off; fi
-  record "  ${CYN}?${R} $1 $D[o/N]$R $answer"
+  if staged; then
+    # La scène affiche la question ; une seule touche suffit, sans écho.
+    event "A$TAB$1"
+    IFS= read -r -s -n 1 answer </dev/tty || answer=""
+    event "a"
+    record "  ${CYN}?${R} $1 $D[o/N]$R $answer"
+  else
+    printf '  %s?%s %s %s[o/N]%s ' "$CYN" "$R" "$1" "$D" "$R"
+    IFS= read -r answer </dev/tty || answer=""
+  fi
   case "$answer" in o|O|oui|y|Y|yes) return 0 ;; *) return 1 ;; esac
 }
 
@@ -344,7 +399,7 @@ Composants (tous par défaut) :
 Options :
   -n, --dry-run        affiche ce qui serait fait, sans rien modifier
   -y, --yes            répond oui à toutes les questions
-      --no-intro       plein écran, mais sans les scènes d'ouverture et de fin
+      --no-intro       plein écran, mais sans l'ouverture ni le final
       --no-fullscreen  affichage ligne à ligne, avec les indicateurs animés
       --no-anim        aucune animation (automatique hors terminal ou avec NO_COLOR)
   -h, --help           cette aide
@@ -368,12 +423,14 @@ short() {
   esac
 }
 
+ensure_dir() { [ -d "$1" ] || run mkdir -p "$1"; }
+
 # Copie l'existant dans BACKUP_DIR avant de l'écraser.
 backup() {
   local target="$1" dest
   [ -e "$target" ] || [ -L "$target" ] || return 0
   dest="$BACKUP_DIR/${target#"$HOME"/}"
-  run mkdir -p "$(dirname "$dest")"
+  ensure_dir "$(dirname "$dest")"
   run cp -R "$target" "$dest"
   info "sauvegarde : $(short "$target") → $(short "$dest")"
 }
@@ -381,7 +438,7 @@ backup() {
 install_file() {
   local src="$1" dst="$2"
   backup "$dst"
-  run mkdir -p "$(dirname "$dst")"
+  ensure_dir "$(dirname "$dst")"
   run cp "$src" "$dst"
   ok "$(short "$dst")"
 }
@@ -396,19 +453,23 @@ git_clone_once() {
   fi
 }
 
-# ───────────────────────────── moteur des scènes ─────────────────────────────
+# ───────────────────────────── moteur de la scène ─────────────────────────────
 # Le logo est celui du profil GitHub : une sphère tramée éclairée de côté, barrée
 # du nom « 0xabde1 ». Il est recalculé à chaque image plutôt que stocké : la
 # sphère est dessinée en points braille (2 × 4 par case) à travers une trame de
-# Bayer, ce qui permet de faire tourner la lumière, de la déplacer et de la
-# réduire. En awk, car bash 3.2 est trop lent ; chaque image n'envoie que les
-# cases qui ont changé.
+# Bayer, ce qui permet de faire tourner la lumière.
+#
+# La scène est un seul processus awk (bash 3.2 est trop lent) qui tourne pendant
+# toute l'installation : ouverture, puis « direct » où il relit à chaque image
+# les événements que bash ajoute à un fichier (ligne de journal, tâche, étape,
+# question, fin), puis final. Lancé avec LC_ALL=C : il manipule des octets et
+# reconstitue lui-même les caractères UTF-8. Chaque image n'envoie que les cases
+# qui ont changé.
 
 IFS= read -r -d '' CINEMA_AWK <<'AWK' || true
 function at(r, c)      { return "\033[" r ";" c "H" }
 function fg(n)         { return "\033[38;5;" n "m" }
 function glyph()       { return G[int(rand() * NG) + 1] }
-function lerp(a, b, t) { return a + (b - a) * t }
 function ease(t)       { return t * t * (3 - 2 * t) }
 
 function rep(s, n,   i, o) {
@@ -417,19 +478,43 @@ function rep(s, n,   i, o) {
   return o
 }
 
+# Vrai pour un octet de suite UTF-8 (10xxxxxx), qui n'occupe pas de colonne.
+function cont(c) { return c >= "\200" && c <= "\277" }
+
+# Largeur d'affichage d'une chaîne UTF-8.
+function dispw(s,   i, n, w) {
+  n = length(s); w = 0
+  for (i = 1; i <= n; i++) if (!cont(substr(s, i, 1))) w++
+  return w
+}
+
+# Habillage redessiné à chaque image : étoiles filantes et ondes passent dessus.
+function decorate() {
+  FRAME++
+  if (!HUD) return
+  hud(HUDCOL)
+  out = out at(H - 1, W - 12) fg(HUDCOL) sprintf("0x%04x", (FRAME * 373) % 65536)
+}
+
 # Envoie l'image en attente puis patiente.
 function frame(delay) {
-  FRAME++
-  # L'habillage est redessiné à chaque image : étoiles filantes et ondes passent dessus.
-  if (HUD) {
-    hud(HUDCOL)
-    out = out at(H - 1, W - 12) fg(HUDCOL) sprintf("0x%04x", (FRAME * 373) % 65536)
-  }
+  decorate()
   printf "%s", out
   out = ""
   fflush()
   # Pendant system(), awk ignore Ctrl-C : c'est sleep qui le reçoit et échoue.
   if (system("sleep " delay) != 0) exit 1
+}
+
+# Comme frame(), mais lit au passage les événements arrivés depuis la dernière image.
+function poll(delay,   cmd, line) {
+  decorate()
+  printf "%s", out
+  out = ""
+  fflush()
+  cmd = "sleep " delay "; tail -n +" (EVN + 1) " " events " 2>/dev/null"
+  while ((cmd | getline line) > 0) { EVN++; handle(line) }
+  close(cmd)
 }
 
 # Direction de la lumière pour un angle a autour de la sphère (0 = de face).
@@ -440,11 +525,6 @@ function light(a) {
 }
 
 # ── sphère tramée ──
-
-function ball_reset() {
-  split("", KIND); split("", NX); split("", NY); split("", NZ)
-  split("", USED); split("", LAST); split("", MASK)
-}
 
 # Prépare une sphère haute de `rows` lignes, coin haut-gauche en (r0, c0).
 # Pour chaque point : sa normale s'il est sur la sphère, sinon la force du halo.
@@ -513,8 +593,73 @@ function ball_draw(gain, force,   cy, cc, cell, dx, dy, x, y, k, i, bits, sum, c
     }
 }
 
-function ball_erase(   cell) {
-  for (cell in LAST) out = out at(BR0 + int(cell / BCOLS), BC0 + cell % BCOLS) " "
+# ── pluie de caractères ──
+
+# Dès que la sphère arrive (RPHASE 2), la pluie n'écrit plus dans sa zone.
+function rain_prot(r, c) {
+  return RPHASE >= 2 && r >= BR0 - 1 && r <= BR0 + BROWS && c >= BC0 - 2 && c <= BC0 + BCOLS + 1
+}
+
+function rput(r, c, s) {
+  if (r < 1 || r > H || c < 1 || c >= W || rain_prot(r, c)) return
+  out = out at(r, c) s
+}
+
+function rglyph() { return RG[int(rand() * NRG) + 1] }
+
+# Vert de plus en plus vif vers le bas de l'écran.
+function rcol(r,   i) {
+  i = int(r * NGR / H) + 1
+  return GRD[i < 1 ? 1 : (i > NGR ? NGR : i)]
+}
+
+function rain_start(x, delay) {
+  RACT[x] = 1
+  RHD[x] = -delay
+  RSP[x] = 0.9 + rand() * 1.1
+  RLN[x] = 6 + int(rand() * (H < 60 ? H / 2 : 30))
+}
+
+# Avance chaque colonne : tête blanche, corps vert, traîne qui s'éteint. Sans
+# spawn, plus aucune colonne ne repart et celles en cours tombent plus vite.
+function rain(spawn,   x, r, prev, cur) {
+  for (x = 1; x < W; x++) {
+    if (!RACT[x]) {
+      if (spawn && rand() < 0.03) rain_start(x, 0)
+      continue
+    }
+    prev = int(RHD[x])
+    RHD[x] += RSP[x] * (spawn ? 1 : 1.6)
+    cur = int(RHD[x])
+    for (r = prev + 1; r <= cur; r++) {
+      rput(r, x, "\033[1m" fg(231) rglyph() "\033[22m")
+      rput(r - 1, x, fg(rcol(r - 1)) rglyph())
+      rput(r - int(RLN[x] / 2), x, fg(29) rglyph())
+      rput(r - int(RLN[x] * 3 / 4), x, fg(22) rglyph())
+      rput(r - RLN[x], x, " ")
+    }
+    if (cur - RLN[x] > H) {
+      if (spawn) rain_start(x, int(rand() * 6)); else RACT[x] = 0
+    }
+  }
+}
+
+# La pluie s'écarte du centre pour faire place à la sphère.
+function curtain(   f, step, c, r, k) {
+  RPHASE = 2
+  step = int(BCOLS / 14) + 1
+  for (f = 1; f <= 8; f++) {
+    rain(0)
+    for (k = (f - 1) * step; k < f * step; k++)
+      for (r = BR0 - 1; r <= BR0 + BROWS; r++) {
+        if (r < 1 || r > H) continue
+        c = int(RCX) - k
+        if (c >= BC0 - 2 && c >= 1) out = out at(r, c) " "
+        c = int(RCX) + k
+        if (c <= BC0 + BCOLS + 1 && c < W) out = out at(r, c) " "
+      }
+    frame(0.03)
+  }
 }
 
 # ── titre « 0xabde1 » en police 5 × 7, deux points par case en hauteur ──
@@ -594,11 +739,13 @@ function band(r0, c0,   r, c, cell) {
 
 # ── décor ──
 
-# Écrit s (large de len cases) seulement s'il ne touche ni les bords ni la sphère.
+# Écrit s (large de len cases) seulement s'il ne touche ni les bords, ni la
+# sphère, ni le bandeau du titre (qui dépasse un peu de la sphère).
 function spot(r, c, s, len) {
   r = int(r); c = int(c)
   if (r < 1 || r > H || c < 1 || c + len > W) return
   if (r >= BR0 && r < BR0 + BROWS && c + len > BC0 && c < BC0 + BCOLS) return
+  if (r >= TR && r < TR + 4 && c + len > TC - 2 && c < TC + TW + 2) return
   out = out at(r, c) s
 }
 
@@ -666,7 +813,7 @@ function shock(f, n,   rad) {
   SHRAD = 0
   if (f > n) return
   rad = BCOLS / 2 + 2 + (W * 0.6) * f / n
-  ring(rad, fg(f < n / 3 ? 84 : (f < 2 * n / 3 ? 41 : 23)) "·")
+  ring(rad, fg(f < n / 3 ? PALC[4] : (f < 2 * n / 3 ? PALC[2] : 23)) "·")
   SHRAD = rad
 }
 
@@ -680,11 +827,15 @@ function moon_pos(th,   x, y, nx, ny) {
   if (MPR < 1 || MPR > H || MPC < 1 || MPC >= W) MPV = 0
 }
 
+# Efface la lune : la sphère ou le texte de fond qu'elle couvrait est redessiné.
 function moon_erase(   cell) {
   if (!MOR) return
   cell = ballcell(MOR, MOC)
   if (cell >= 0 && (cell in USED)) LAST[cell] = -1
-  else out = out at(MOR, MOC) " "
+  else {
+    out = out at(MOR, MOC) " "
+    if (MOR in ROWSTR) out = out ROWSTR[MOR]
+  }
   MOR = 0
 }
 
@@ -723,7 +874,7 @@ function particles_step(   k) {
   }
 }
 
-# Habillage : coins de cadre, étiquette, compteur hexadécimal mis à jour par frame().
+# Habillage : coins de cadre et étiquette ; le compteur est ajouté par decorate().
 function hud(col) {
   HUDCOL = col
   out = out fg(col) at(2, 3) "┌─ 0xabde1/config" at(2, W - 4) "─┐" at(H - 1, 3) "└─" at(H - 1, W - 4) "─┘"
@@ -747,7 +898,7 @@ function crt(   f, w, mid, c) {
     out = out at(mid, 2) fg(CF[f]) rep("─", W - 3)
     frame(0.03)
   }
-  out = out at(mid, 1) rep(" ", W - 1)
+  out = out at(mid, 1) BLANK
 }
 
 # Texte centré, écrit jusqu'au n-ième caractère (« * » y vaut un point médian).
@@ -765,6 +916,7 @@ function stage(   rows) {
   rows = H - 9
   if (rows > int((W - 6) / 2)) rows = int((W - 6) / 2)
   if (rows > 28) rows = 28
+  if (rows < 6) rows = 6
   rows -= rows % 2
   ball_init(int((H - rows - 3) / 2) + 1, int((W - rows * 2) / 2) + 1, rows)
   title_init()
@@ -781,7 +933,6 @@ function dissolve(text, textw,   f, col) {
     ball_draw(1 - f / 8, 0)
     title_draw(TR, TC, 999, col, -99)
     if (text != "") out = out at(CAPROW, int((W - textw) / 2) + 1) fg(col) text
-    stars_fade(NS / 8 + 1)
     particles_step()
     frame(0.03)
   }
@@ -789,35 +940,23 @@ function dissolve(text, textw,   f, col) {
   frame(0.06)
 }
 
-# La sphère rétrécit et file vers le coin de l'en-tête, où le tableau de bord l'attend.
-function fly(   f, t, r0s, c0s, rs) {
-  r0s = BR0; c0s = BC0; rs = BROWS
-  light(-0.72)
-  for (f = 1; f <= 14; f++) {
-    t = ease(f / 14)
-    ball_erase()
-    ball_reset()
-    ball_init(int(lerp(r0s, 1, t) + 0.5), int(lerp(c0s, 3, t) + 0.5), int(lerp(rs, 6, t) + 0.5))
-    stars_fade(NS / 12 + 1)
-    # Dernière image : on ne garde que la sphère, quoi qu'il reste à l'écran.
-    if (f == 14) out = "\033[2J"
-    ball_draw(1, 1)
-    frame(0.03)
-  }
-}
+# ── ouverture ──
 
-# ── scènes ──
-
-# Ouverture : allumage, lever de lumière sur la sphère, le nom se déchiffre,
-# une lune passe, puis la sphère rejoint l'en-tête.
-function intro(   f, t, cap, k) {
-  stage()
+# Allumage, pluie de caractères, lever de lumière sur la sphère, le nom se
+# déchiffre, une lune passe.
+function intro(   f, t, cap, x) {
   cap = "config  *  tiling * barre * terminal * shell"
 
   crt()
   HUD = 1
   hud(29)
-  for (f = 1; f <= 6; f++) { stars_twinkle(NS / 4); frame(0.03) }
+
+  # La pluie envahit la fenêtre, puis s'écarte et finit de tomber pendant la suite.
+  RPHASE = 1
+  for (x = 1; x < W; x++) if (rand() < 0.55) rain_start(x, int(rand() * H * 0.7))
+  for (f = 1; f <= 34; f++) { rain(1); frame(0.03) }
+  curtain()
+  for (f = 1; f <= 6; f++) { rain(0); stars_twinkle(NS / 4); frame(0.03) }
 
   # La lumière part de derrière (fin croissant) et vient se poser en haut à gauche.
   for (f = 1; f <= 42; f++) {
@@ -825,6 +964,7 @@ function intro(   f, t, cap, k) {
     t = 1 - (1 - t) * (1 - t) * (1 - t)
     light(2.95 - 3.67 * t)
     ball_draw(f < 8 ? f / 8 : 1, 0)
+    rain(0)
     if (f == 4 || f == 17 || f == 29) meteor_spawn()
     meteors_step()
     stars_twinkle(2)
@@ -834,6 +974,7 @@ function intro(   f, t, cap, k) {
   band(TR, TC)
   for (f = 1; f <= 22; f++) {
     title_draw(TR, TC, f, TCOL, -99)
+    rain(0)
     meteors_step()
     stars_twinkle(2)
     frame(0.03)
@@ -853,7 +994,6 @@ function intro(   f, t, cap, k) {
     frame(0.03)
   }
   title_draw(TR, TC, 999, TCOL, -99)
-  hud(29)
 
   for (f = 1; f <= 16; f++) {
     caption(CAPROW, cap, f * 3, 108)
@@ -875,45 +1015,200 @@ function intro(   f, t, cap, k) {
   moon_erase()
   ball_draw(1, 0)
 
-  # Sortie : les textes s'éteignent, la sphère s'envole.
-  for (f = 1; f <= 5; f++) {
-    title_draw(TR, TC, 999, FADE[f + 1], -99)
+  # Le décor s'efface pour laisser la place au journal ; sphère et titre restent.
+  for (f = 1; f <= 6; f++) {
     caption(CAPROW, cap, 99, FADE[f + 1])
-    hud(FADE[f + 2])
+    stars_fade(NS / 6 + 1)
     meteors_step()
     frame(0.03)
   }
-  for (k = 0; k < 4; k++) title_clear_row(TR + k)
-  out = out at(CAPROW, 1) rep(" ", W - 1)
-  hud_clear()
-  fly()
 }
 
-# Fin : la lumière fait un tour complet de la sphère, feu d'artifice, message.
-function outro(   f, t, mc, nb) {
-  stage()
+# ── direct : la scène pendant l'installation ──
+
+# Range une ligne du journal, caractère par caractère (octets de suite rattachés).
+function line_add(s,   i, n, c, k) {
+  NLINE++
+  n = length(s); k = 0
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (cont(c) && k > 0) LC[NLINE, k] = LC[NLINE, k] c
+    else LC[NLINE, ++k] = c
+  }
+  LN[NLINE] = k
+}
+
+# n colonnes de la ligne id à partir de la colonne from, complétées par des espaces.
+function seg(id, from, n,   k, s) {
+  s = ""
+  for (k = from; k < from + n; k++) s = s ((id >= 1 && k <= LN[id]) ? LC[id, k] : " ")
+  return s
+}
+
+# Lignes d'écran où passe le journal, de bas en haut, et pour chacune l'intervalle
+# de colonnes interdit : la sphère (halo compris) et le bandeau du titre.
+function bg_init(   r, cy, cc, lo, hi) {
+  NBG = 0
+  # Du bas de l'écran jusqu'en haut, en sautant les lignes de la tâche en cours
+  # et de la progression (avec une ligne vide au-dessus et au-dessous).
+  for (r = H - 2; r >= 3; r--) {
+    if (r >= CAPROW - 1 && r <= CAPROW + 2) continue
+    lo = 0; hi = 0
+    cy = r - BR0
+    if (cy >= 0 && cy < BROWS)
+      for (cc = 0; cc < BCOLS; cc++)
+        if ((cy * BCOLS + cc) in USED) { if (!lo) lo = BC0 + cc; hi = BC0 + cc }
+    if (r >= TR && r < TR + 4) {
+      if (!lo || TC - 2 < lo) lo = TC - 2
+      if (TC + TW + 1 > hi) hi = TC + TW + 1
+    }
+    NBG++
+    BGR[NBG] = r
+    EXL[r] = lo ? lo - 2 : 0
+    EXR[r] = hi ? hi + 2 : 0
+  }
+}
+
+# Teinte d'une ligne selon son rang : la plus récente ressort, les autres s'enfoncent.
+function bg_color(i) {
+  if (BGFORCE) return BGFORCE
+  if (i == 1) return NEWF > 0 ? NEWCOL[NEWF] : 72
+  return i <= 3 ? 65 : (i <= 8 ? 29 : (i <= 16 ? 23 : 22))
+}
+
+# Prépare la i-ème ligne la plus récente : le texte passe à gauche et à droite de
+# la sphère, comme s'il défilait derrière elle.
+function bg_row(i,   r, id, s, n) {
+  r = BGR[i]
+  id = BGEMPTY ? 0 : NLINE - i + 1
+  s = "\033[22m" fg(bg_color(i))
+  if (!EXL[r]) s = s at(r, 4) seg(id, 1, W - 6)
+  else {
+    n = EXL[r] - 4
+    if (n > 0) s = s at(r, 4) seg(id, 1, n)
+    n = W - 3 - EXR[r]
+    if (n > 0) s = s at(r, EXR[r] + 1) seg(id, EXR[r] - 2, n)
+  }
+  ROWSTR[r] = s
+}
+
+function bg_build(   i) {
+  for (i = 1; i <= NBG; i++) { bg_row(i); out = out ROWSTR[BGR[i]] }
+}
+
+# Un événement envoyé par l'installeur.
+function handle(line,   n, k) {
+  n = split(line, EF, "\t")
+  k = EF[1]
+  if (k == "L") {
+    line_add(EF[2])
+    BGDIRTY = 1; NEWF = 4
+    if (substr(EF[2], 1, 3) == "✓" && SHINE > TW + 8) SHINE = -6
+  }
+  else if (k == "T") { TASK = EF[2]; TASKT = NOW }
+  else if (k == "E") TASK = ""
+  else if (k == "S") {
+    STEPN = EF[2]; STEPT = EF[3]; STEPNAME = EF[4]; PCT = EF[5] + 0
+    SWING = 24
+  }
+  else if (k == "P") PCT = EF[2] + 0
+  else if (k == "A") ASK = EF[2]
+  else if (k == "a") ASK = ""
+  else if (k == "W") GLF = 4
+  else if (k == "Q") { QUIT = EF[2]; QMSG = EF[3]; QW = EF[4] + 0 }
+}
+
+# Sous la sphère : la tâche en cours (ou la question posée), puis la progression.
+function ui_draw(   txt, col, el, bw, filled, i, bar, info, clock, sh) {
+  txt = ""
+  if (ASK != "") { txt = "? " ASK "  [o/N]"; col = (F % 10 < 5) ? 231 : 84 }
+  else if (TASK != "") {
+    el = NOW - TASKT
+    txt = SPIN[F % NSPIN + 1] " " TASK (el >= 3 ? "  " el "s" : "")
+    col = 84
+  }
+  out = out at(CAPROW, 1) BLANK
+  if (txt != "") out = out at(CAPROW, int((W - dispw(txt)) / 2) + 1) "\033[1m" fg(col) txt "\033[22m"
+
+  if (SHOWN < PCT) { SHOWN += 2; if (SHOWN > PCT) SHOWN = PCT }
+  bw = W > 96 ? 44 : W - 52
+  filled = int(SHOWN * bw / 100)
+  sh = filled > 2 ? F % filled : -1
+  bar = ""
+  for (i = 0; i < bw; i++)
+    bar = bar (i == sh ? fg(231) "━" : (i < filled ? fg(GRD[int(i * NGR / bw) + 1]) "━" : fg(237) "─"))
+  info = sprintf(" %3d %%  %s/%s %s", SHOWN, STEPN, STEPT, STEPNAME)
+  el = NOW - t0
+  if (el < 0) el = 0
+  clock = sprintf("%02d:%02d", int(el / 60), el % 60)
+  out = out at(CAPROW + 1, 1) BLANK at(CAPROW + 1, int((W - bw - dispw(info) - 8) / 2) + 1) \
+    bar fg(250) info fg(240) "   " clock
+}
+
+# Boucle du direct : la sphère respire, une lune tourne, le journal défile en fond.
+function live(   a) {
+  SHINE = 999
+  while (QUIT == "") {
+    F++
+    srand(); NOW = srand()
+    # À chaque étape, la lumière fait un tour complet de la sphère.
+    if (SWING > 0) { a = -0.72 - 6.2832 * ease(1 - SWING / 24); SWING-- }
+    else a = -0.72 + sin(F / 70 * 6.2832) * 0.25
+    light(a)
+    moon_erase()
+    ball_draw(1, 0)
+    if (GLF > 0) {
+      if (GLF % 2 == 0) glitch(); else unglitch()
+      GLF--
+    } else if (SHINE <= TW + 8) {
+      title_draw(TR, TC, 999, TCOL, SHINE)
+      SHINE += 3
+    }
+    if (BGDIRTY) { bg_build(); BGDIRTY = 0 }
+    else if (NEWF > 0) { bg_row(1); out = out ROWSTR[BGR[1]] }
+    if (NEWF > 0) NEWF--
+    moon_draw(3.5 + F / 90 * 6.2832)
+    ui_draw()
+    poll(0.07)
+  }
+  unglitch()
+  moon_erase()
+  ball_draw(1, 0)
+}
+
+# Le journal s'enfonce dans le noir, puis le fond et le bas de l'écran sont vidés.
+function bg_fade(   k, i) {
+  split("23 22 236", BF, " ")
+  for (k = 1; k <= 3; k++) { BGFORCE = BF[k]; bg_build(); frame(0.04) }
+  BGFORCE = 0
+  # Des lignes vides sont écrites aux mêmes endroits : la sphère n'est pas touchée.
+  BGEMPTY = 1
+  bg_build()
+  out = out at(CAPROW, 1) BLANK at(CAPROW + 1, 1) BLANK
+  split("", ROWSTR)
+}
+
+# ── finals ──
+
+# Réussite : la lumière fait un tour complet, onde de choc, feu d'artifice, message.
+function finale_ok(msg, msgw,   f, t, mc, nb) {
   mc = int((W - msgw) / 2) + 1
   nb = split("22 29 35 41 48 84", RISE, " ")
-  band(TR, TC)
-  HUD = 1
-  hud(29)
   for (f = 1; f <= 46; f++) {
     t = ease(f / 46)
     light(-0.72 - 6.2832 * t)
-    ball_draw(f < 6 ? f / 6 : 1, 0)
+    ball_draw(1, 0)
     title_draw(TR, TC, 999, TCOL, f * 3 - 40)
     if (f >= 6 && f <= 19) shock(f - 5, 12)
     if (f % 8 == 2) burst(W * (0.12 + rand() * 0.76), H * (0.12 + rand() * 0.4), 60)
     particles_step()
     if (f >= 12) out = out at(CAPROW, mc) "\033[1m" fg(RISE[f - 11 > nb ? nb : f - 11]) msg "\033[22m"
-    stars_twinkle(2)
     frame(0.02)
   }
   title_draw(TR, TC, 999, TCOL, -99)
   for (f = 1; f <= 18; f++) {
     particles_step()
     out = out at(CAPROW, mc) "\033[1m" fg(84) msg "\033[22m"
-    stars_twinkle(3)
     frame(0.035)
   }
   hud_clear()
@@ -921,90 +1216,69 @@ function outro(   f, t, mc, nb) {
 }
 
 # Échec : la sphère vire au rouge, vacille, puis s'éteint.
-function fail(   f, mc) {
-  stage()
+function finale_fail(msg, msgw,   f, mc) {
+  split("88 124 160 196", PALC, " "); TCOL = 196
+  split("160 124 88 52 52 16 16 16", FADE, " ")
   mc = int((W - msgw) / 2) + 1
-  band(TR, TC)
   light(-0.72)
-  for (f = 1; f <= 18; f++) {
-    ball_draw(f % 3 == 0 ? 0.3 + rand() * 0.4 : 1, 0)
+  hud(88)
+  for (f = 1; f <= 20; f++) {
+    ball_draw(f % 3 == 0 ? 0.3 + rand() * 0.4 : 1, f == 1)
     if (f % 4 == 1) glitch(); else unglitch()
     out = out at(CAPROW, mc) "\033[1m" fg(f % 2 ? 196 : 124) msg "\033[22m"
     frame(0.045)
   }
   unglitch()
+  hud_clear()
   dissolve(msg, msgw)
-}
-
-# Images de la petite planète de l'en-tête, une par ligne : un tour de lumière
-# complet, avec une lune en orbite qui passe devant puis derrière.
-function mini(   k, th) {
-  ball_init(1, 3, 6)
-  for (k = 0; k < frames; k++) {
-    light(-0.72 - 6.2832 * k / frames)
-    out = ""
-    moon_pos(6.2832 * (k - 1) / frames)
-    if (MPV) out = out at(MPR, MPC) " "
-    ball_draw(1, 1)
-    moon_pos(6.2832 * k / frames)
-    if (MPV) out = out at(MPR, MPC) fg(250) "•"
-    printf "%s\033[0m\n", out
-  }
-  out = ""
-}
-
-# Images du titre de l'en-tête traversé par un reflet ; la dernière est au repos.
-function titles(   s) {
-  title_init()
-  for (s = -6; s <= TW + 6; s += 3) {
-    out = ""
-    title_draw(row, col, 999, TCOL, s)
-    printf "%s\033[0m\n", out
-  }
-  out = ""
-  title_draw(row, col, 999, TCOL, -99)
-  printf "%s\033[0m\n", out
-  out = ""
 }
 
 BEGIN {
   srand()
   NG = split("0 1 2 3 4 5 6 7 8 9 a b c d e f x", G, " ")
   split("⠀ ⠁ ⠂ ⠃ ⠄ ⠅ ⠆ ⠇ ⠈ ⠉ ⠊ ⠋ ⠌ ⠍ ⠎ ⠏ ⠐ ⠑ ⠒ ⠓ ⠔ ⠕ ⠖ ⠗ ⠘ ⠙ ⠚ ⠛ ⠜ ⠝ ⠞ ⠟ ⠠ ⠡ ⠢ ⠣ ⠤ ⠥ ⠦ ⠧ ⠨ ⠩ ⠪ ⠫ ⠬ ⠭ ⠮ ⠯ ⠰ ⠱ ⠲ ⠳ ⠴ ⠵ ⠶ ⠷ ⠸ ⠹ ⠺ ⠻ ⠼ ⠽ ⠾ ⠿ ⡀ ⡁ ⡂ ⡃ ⡄ ⡅ ⡆ ⡇ ⡈ ⡉ ⡊ ⡋ ⡌ ⡍ ⡎ ⡏ ⡐ ⡑ ⡒ ⡓ ⡔ ⡕ ⡖ ⡗ ⡘ ⡙ ⡚ ⡛ ⡜ ⡝ ⡞ ⡟ ⡠ ⡡ ⡢ ⡣ ⡤ ⡥ ⡦ ⡧ ⡨ ⡩ ⡪ ⡫ ⡬ ⡭ ⡮ ⡯ ⡰ ⡱ ⡲ ⡳ ⡴ ⡵ ⡶ ⡷ ⡸ ⡹ ⡺ ⡻ ⡼ ⡽ ⡾ ⡿ ⢀ ⢁ ⢂ ⢃ ⢄ ⢅ ⢆ ⢇ ⢈ ⢉ ⢊ ⢋ ⢌ ⢍ ⢎ ⢏ ⢐ ⢑ ⢒ ⢓ ⢔ ⢕ ⢖ ⢗ ⢘ ⢙ ⢚ ⢛ ⢜ ⢝ ⢞ ⢟ ⢠ ⢡ ⢢ ⢣ ⢤ ⢥ ⢦ ⢧ ⢨ ⢩ ⢪ ⢫ ⢬ ⢭ ⢮ ⢯ ⢰ ⢱ ⢲ ⢳ ⢴ ⢵ ⢶ ⢷ ⢸ ⢹ ⢺ ⢻ ⢼ ⢽ ⢾ ⢿ ⣀ ⣁ ⣂ ⣃ ⣄ ⣅ ⣆ ⣇ ⣈ ⣉ ⣊ ⣋ ⣌ ⣍ ⣎ ⣏ ⣐ ⣑ ⣒ ⣓ ⣔ ⣕ ⣖ ⣗ ⣘ ⣙ ⣚ ⣛ ⣜ ⣝ ⣞ ⣟ ⣠ ⣡ ⣢ ⣣ ⣤ ⣥ ⣦ ⣧ ⣨ ⣩ ⣪ ⣫ ⣬ ⣭ ⣮ ⣯ ⣰ ⣱ ⣲ ⣳ ⣴ ⣵ ⣶ ⣷ ⣸ ⣹ ⣺ ⣻ ⣼ ⣽ ⣾ ⣿", BRL, " ")
+  NSPIN = split("⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏", SPIN, " ")
+  NGR = split("29 35 41 42 48 84", GRD, " ")
+  NRG = split("ｱ ｲ ｳ ｴ ｵ ｶ ｷ ｸ ｹ ｺ ｻ ｼ ｽ ｾ ｿ ﾀ ﾁ ﾂ ﾃ ﾄ 0 1 2 3 4 5 6 7 8 9 a b c d e f x < > / = + * :", RG, " ")
+  split("35 41 48 84", NEWCOL, " ")
   split("0 8 2 10 12 4 14 6 3 11 1 9 15 7 13 5", tmp, " ")
   for (y = 0; y < 4; y++)
     for (x = 0; x < 4; x++) BAY[x, y] = (tmp[y * 4 + x + 1] + 0.5) / 16
   BIT[0, 0] = 1; BIT[0, 1] = 2; BIT[0, 2] = 4; BIT[0, 3] = 64
   BIT[1, 0] = 8; BIT[1, 1] = 16; BIT[1, 2] = 32; BIT[1, 3] = 128
+  split("35 41 48 84", PALC, " "); TCOL = 84
+  split("48 41 35 29 23 22 16 16", FADE, " ")
+  BLANK = rep(" ", W - 1)
+  QUIT = ""; ASK = ""; TASK = ""; STEPN = 0; STEPT = 0
+  # Fond imposé : les effacements qui suivent remplissent l'écran de cette couleur.
+  if (bg != "") printf "\033[48;5;%sm\033[2J", bg
 
-  if (pal == "red") {
-    split("88 124 160 196", PALC, " "); TCOL = 196
-    split("160 124 88 52 52 16 16 16", FADE, " ")
-  } else {
-    split("35 41 48 84", PALC, " "); TCOL = 84
-    split("48 41 35 29 23 22 16 16", FADE, " ")
-  }
+  stage()
+  if (resume) band(TR, TC); else intro()
 
-  if (scene == "intro") intro()
-  else if (scene == "outro") outro()
-  else if (scene == "fail") fail()
-  else if (scene == "mini") mini()
-  else if (scene == "titles") titles()
-  if (scene == "intro" || scene == "outro" || scene == "fail") printf "\033[0m"
+  # Passage au direct : on repart d'un écran net, avec seulement sphère, titre et cadre.
+  out = "\033[2J"
+  light(-0.72)
+  ball_draw(1, 1)
+  title_draw(TR, TC, 999, TCOL, -99)
+  HUD = 1
+  hud(29)
+  bg_init()
+  printf "" > (events ".ready")
+  close(events ".ready")
+  live()
+
+  bg_fade()
+  if (QUIT == "ok") finale_ok(QMSG, QW)
+  else if (QUIT == "fail") finale_fail(QMSG, QW)
+  else { hud_clear(); dissolve("", 0) }
+  printf "\033[0m"
 }
 AWK
 
-# scene NOM [message largeur [palette]] : joue une scène plein écran.
-scene() {
-  awk -v scene="$1" -v H="$ROWS" -v W="$COLS" -v msg="${2:-}" -v msgw="${3:-0}" \
-    -v pal="${4:-green}" "$CINEMA_AWK" </dev/null || true
-}
-
 # ───────────────────────────── plein écran ─────────────────────────────
-# L'écran alternatif est découpé en trois : un en-tête fixe (logo), une zone de
-# défilement où s'écrit le journal, un pied fixe (progression). Le terminal ne
-# fait défiler que la zone du milieu, donc le reste du script écrit normalement.
-# Tout ce qui se dessine hors de cette zone sauve puis restaure le curseur.
+# bash installe, awk dessine. Les deux ne se parlent que par le fichier
+# d'événements : bash y ajoute des lignes, la scène les relit à chaque image.
 
 term_size() {
   local size
@@ -1013,205 +1287,94 @@ term_size() {
   case "$ROWS$COLS" in ''|*[!0-9]*) return 1 ;; esac
 }
 
-header() {
-  printf '\033[1;1H%s%s' "${MINI[$MINI_I]}" "$TITLE_ART"
-  printf '\033[6;19H%sconfig  ·  %s%s' "$D" "$TAGLINE" "$R"
+# Lance la scène. $1 = 1 pour reprendre sans ouverture (elle relit alors tous
+# les événements déjà écrits et retrouve son état).
+stage_start() {
+  rm -f "$EVENTS.ready"
+  LC_ALL=C awk -v scene=stage -v H="$ROWS" -v W="$COLS" -v events="$EVENTS" \
+    -v resume="$1" -v t0="$T0" -v bg="$STAGE_BG" "$CINEMA_AWK" </dev/null &
+  STAGE_PID=$!
 }
 
-# Dessine le pied de page tel quel : barre (jusqu'à SHOWN %), étape, horloge.
-footer_draw() {
-  local filled i=0 bar="" elapsed=$((SECONDS - START_TIME))
-  filled=$((SHOWN * BAR_W / 100))
-  while [ "$i" -lt "$BAR_W" ]; do
-    if [ "$i" -lt "$filled" ]; then
-      gradient_at "$i" "$BAR_W"
-      bar="$bar${GC}━"
-    else
-      bar="$bar$R${D}─"
-    fi
-    i=$((i + 1))
-  done
-  printf '\033[%s;1H\033[2K  %s%s %s%3s %%%s  %s%s/%s%s %s' \
-    "$((ROWS - 1))" "$bar" "$R" "$B" "$SHOWN" "$R" \
-    "$D" "$STEP_N" "$STEP_TOTAL" "$R" "${STEP_NAME:0:26}"
-  printf '\033[%s;%sH%s%02d:%02d%s' "$((ROWS - 1))" "$((COLS - 6))" "$D" \
-    "$((elapsed / 60))" "$((elapsed % 60))" "$R"
-  printf '\033[%s;1H\033[2K  %sCtrl-C pour annuler%s' "$ROWS" "$D" "$R"
+stage_stop() {
+  if [ -n "$STAGE_PID" ]; then
+    kill "$STAGE_PID" 2>/dev/null || true
+    wait "$STAGE_PID" 2>/dev/null || true
+    STAGE_PID=""
+  fi
 }
 
-footer() {
-  [ "$FULL" -eq 1 ] || return 0
-  printf '\0337'
-  footer_draw
-  printf '\0338'
-}
-
-# Trace les deux filets ; avec « sweep », ils se dessinent de gauche à droite.
-rules() {
-  local i=0
-  RULE=""
-  while [ "$i" -lt "$COLS" ]; do
-    gradient_at "$i" "$COLS"
-    RULE="$RULE${GC}─"
-    if [ "${1:-}" = sweep ]; then
-      printf '\033[%s;%sH%s─\033[%s;%sH%s─' "$HEADER_ROWS" "$((i + 1))" "$GC" \
-        "$((ROWS - 2))" "$((COLS - i))" "$GC"
-      if [ $((i % 6)) -eq 0 ]; then sleep 0.004; fi
-    fi
-    i=$((i + 1))
-  done
-  RULE="$RULE$R"
-  printf '\033[%s;1H%s\033[%s;1H%s' "$HEADER_ROWS" "$RULE" "$((ROWS - 2))" "$RULE"
-}
-
-# Calcule la mise en page pour la taille courante et redessine tout.
-# « build » : première mise en place, animée, sans effacer ce que l'intro a laissé.
-layout() {
-  local i=0
+# Fenêtre redimensionnée : la scène repart à la nouvelle taille.
+stage_restart() {
   RESIZED=0
-  term_size || return 0
-  # La barre laisse 52 colonnes au reste : pourcentage, étape (coupée à 26), horloge.
-  BAR_W=$((COLS - 52))
-  if [ "$BAR_W" -lt 10 ]; then BAR_W=10; fi
-  printf '\033[r'
-  if [ "${1:-}" = build ]; then
-    printf '%s' "${MINI[$MINI_I]}"
-    rules sweep
-    while [ "$i" -lt "$TITLE_N" ]; do
-      printf '%s' "${TITLE_F[$i]}"
-      sleep 0.018
-      i=$((i + 1))
-    done
-  else
-    printf '\033[2J'
-    rules
-  fi
-  header
-  footer_draw
-  # Zone de défilement entre l'en-tête et le pied, curseur ramené dedans.
-  printf '\033[%s;%sr\033[%s;1H' "$((HEADER_ROWS + 1))" "$((ROWS - 3))" "$((HEADER_ROWS + 1))"
-  if [ -s "$TRANSCRIPT" ]; then tail -n "$((ROWS - HEADER_ROWS - 4))" "$TRANSCRIPT"; fi
+  [ -n "$STAGE_PID" ] || return 0
+  stage_stop
+  term_size || true
+  printf '\033[0m\033[2J'
+  stage_start 1
 }
 
-# Une image de la vie du tableau de bord : la planète tourne, un reflet passe
-# sur le titre, des étoiles scintillent, une impulsion court sur chaque filet,
-# la barre de progression rattrape sa cible et un éclat la parcourt.
-tick() {
-  [ "$FULL" -eq 1 ] || return 0
-  local elapsed=$((SECONDS - START_TIME)) out="" col prev filled pos
-
-  if [ "$RESIZED" -eq 1 ]; then layout; fi
-  TICKS=$((TICKS + 1))
-
-  if [ $((TICKS % 2)) -eq 0 ]; then
-    MINI_I=$(( (MINI_I + 1) % MINI_N ))
-    out="${MINI[$MINI_I]}"
-  fi
-
-  if [ "$SHINE_I" -lt "$TITLE_N" ]; then
-    out="$out${TITLE_F[$SHINE_I]}"
-    SHINE_I=$((SHINE_I + 1))
-  elif [ $((TICKS % 110)) -eq 0 ]; then
-    SHINE_I=0
-  fi
-
-  if [ "$COLS" -ge 84 ] && [ $((TICKS % 3)) -eq 0 ]; then
-    col=$((66 + RANDOM % (COLS - 68)))
-    case $((RANDOM % 5)) in
-      0) out="$out"$'\033['"$((1 + RANDOM % 5));${col}H " ;;
-      *) gradient_at $((RANDOM % 4)) 6
-         out="$out"$'\033['"$((1 + RANDOM % 5));${col}H${GC}·" ;;
-    esac
-  fi
-
-  # Impulsions : vers la droite sur le filet du haut, vers la gauche sur celui du bas.
-  col=$((TICKS % COLS + 1)); prev=$(( (TICKS - 1) % COLS + 1 ))
-  gradient_at $((prev - 1)) "$COLS"
-  out="$out"$'\033['"${HEADER_ROWS};${prev}H${GC}─"$'\033['"${HEADER_ROWS};${col}H${WHT}━"
-  gradient_at $((COLS - prev)) "$COLS"
-  out="$out"$'\033['"$((ROWS - 2));$((COLS - prev + 1))H${GC}─"
-  out="$out"$'\033['"$((ROWS - 2));$((COLS - col + 1))H${WHT}━"
-
-  printf '\0337%s' "$out"
-
-  if [ "$SHOWN" -ne "$PERCENT" ]; then
-    if [ "$SHOWN" -lt "$PERCENT" ]; then
-      SHOWN=$((SHOWN + 2)); if [ "$SHOWN" -gt "$PERCENT" ]; then SHOWN=$PERCENT; fi
-    else
-      SHOWN=$PERCENT
-    fi
-    footer_draw
-  fi
-
-  # Éclat blanc qui parcourt la partie remplie de la barre.
-  filled=$((SHOWN * BAR_W / 100))
-  if [ "$filled" -gt 2 ]; then
-    pos=$((TICKS % filled)); prev=$(( (TICKS - 1) % filled ))
-    gradient_at "$prev" "$BAR_W"
-    printf '\033[%s;%sH%s━\033[%s;%sH%s━' "$((ROWS - 1))" "$((prev + 3))" "$GC" \
-      "$((ROWS - 1))" "$((pos + 3))" "$WHT"
-  fi
-
-  printf '\033[%s;%sH%s%s%02d:%02d%s\0338' "$((ROWS - 1))" "$((COLS - 6))" "$R" "$D" \
-    "$((elapsed / 60))" "$((elapsed % 60))" "$R"
+# Demande à la scène de conclure (ok | fail | plain) et attend qu'elle ait fini.
+stage_end() {
+  [ -n "$STAGE_PID" ] || return 0
+  RESIZED=0
+  printf '%s\n' "Q$TAB$1$TAB${2:-}$TAB${3:-0}" >>"$EVENTS"
+  # wait est interrompu par un redimensionnement : on insiste jusqu'à la vraie fin.
+  while kill -0 "$STAGE_PID" 2>/dev/null; do wait "$STAGE_PID" 2>/dev/null || true; done
+  STAGE_PID=""
 }
 
-# La barre finit de se remplir puis clignote deux fois.
-finish_bar() {
-  local i n
-  PERCENT=100; STEP_NAME="terminé"
-  footer
-  while [ "$SHOWN" -lt 100 ]; do tick; sleep 0.02; done
-  for n in 1 2; do
-    i=0
-    printf '\0337\033[%s;3H%s' "$((ROWS - 1))" "$WHT"
-    while [ "$i" -lt "$BAR_W" ]; do printf '━'; i=$((i + 1)); done
-    printf '%s\0338' "$R"
-    sleep 0.09
-    footer
-    sleep 0.09
-  done
-  n=0
-  while [ "$n" -lt 8 ]; do tick; sleep 0.04; n=$((n + 1)); done
+# Rend l'écran à une commande qui dialogue avec l'utilisateur (mot de passe…),
+# puis relance la scène là où elle en était.
+with_plain_screen() {
+  local rc=0
+  if staged; then
+    stage_stop
+    if [ -n "$SAVED_STTY" ]; then stty "$SAVED_STTY" </dev/tty 2>/dev/null || true; fi
+    printf '\033[0m\033[2J\033[H\033[?25h'
+  fi
+  "$@" || rc=$?
+  if staged; then
+    stty -echo </dev/tty 2>/dev/null || true
+    printf '\033[?25l\033[2J'
+    stage_start 1
+  fi
+  return "$rc"
 }
 
 # Passe en plein écran si le terminal s'y prête ; sinon échoue sans rien afficher.
 enter_fullscreen() {
-  local line
   animated && [ "$WANT_FULL" -eq 1 ] && have awk || return 1
   term_size || return 1
   [ "$ROWS" -ge 24 ] && [ "$COLS" -ge 72 ] || return 1
 
+  # La scène est pensée pour un fond noir : elle le peint elle-même, quel que
+  # soit le thème du terminal. CONFIG_BG change la couleur (palette 256), et
+  # CONFIG_BG= garde le fond du terminal, transparence comprise.
+  STAGE_BG="${CONFIG_BG-16}"
+
   TRANSCRIPT="$(mktemp -t config-journal.XXXXXX)"
-  FULL=1
+  EVENTS="$(mktemp -t config-events.XXXXXX)"
+  T0="$(date +%s)"
+  SAVED_STTY="$(stty -g </dev/tty 2>/dev/null || true)"
+  stty -echo </dev/tty 2>/dev/null || true
+  STAGE=1
   printf '\033[?1049h\033[?25l\033[2J'
-  if [ "$INTRO" -eq 1 ]; then scene intro; fi
+  if [ "$INTRO" -eq 1 ]; then stage_start 0; else stage_start 1; fi
 
-  MINI=(); MINI_N=0
-  while IFS= read -r line; do
-    MINI[$MINI_N]="$line"
-    MINI_N=$((MINI_N + 1))
-  done < <(awk -v scene=mini -v frames=32 -v H=99 -v W=999 "$CINEMA_AWK" </dev/null)
-  if [ "$MINI_N" -eq 0 ]; then MINI[0]=""; MINI_N=1; fi
-
-  TITLE_F=(); TITLE_N=0
-  while IFS= read -r line; do
-    TITLE_F[$TITLE_N]="$line"
-    TITLE_N=$((TITLE_N + 1))
-  done < <(awk -v scene=titles -v row=2 -v col=19 "$CINEMA_AWK" </dev/null)
-  if [ "$TITLE_N" -eq 0 ]; then TITLE_F[0]=""; TITLE_N=1; fi
-  TITLE_ART="${TITLE_F[$((TITLE_N - 1))]}"
-  SHINE_I=$TITLE_N
-
-  layout build
+  # L'installation commence quand l'ouverture est finie.
+  until [ -e "$EVENTS.ready" ] || ! kill -0 "$STAGE_PID" 2>/dev/null; do sleep 0.1; done
 }
 
 # Quitte l'écran alternatif et rejoue le journal dans le terminal normal.
 leave_fullscreen() {
   local animate
-  [ "$FULL" -eq 1 ] || return 0
-  FULL=0
-  printf '\033[r\033[0m\033[?1049l\033[?25h'
+  staged || return 0
+  stage_stop
+  STAGE=0
+  if [ -n "$SAVED_STTY" ]; then stty "$SAVED_STTY" </dev/tty 2>/dev/null || true; fi
+  printf '\033[0m\033[?1049l\033[?25h'
+  rm -f "$EVENTS" "$EVENTS.ready"
   animate=$ANIMATE; ANIMATE=0
   banner
   ANIMATE=$animate
@@ -1254,21 +1417,23 @@ parse_args() {
   if wants aerospace || wants sketchybar; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
 }
 
+linux_packages() {
+  if have apt-get; then
+    sudo apt-get update -y && sudo apt-get install -y git curl zsh
+  elif have dnf; then
+    sudo dnf install -y git curl zsh
+  elif have pacman; then
+    sudo pacman -Sy --noconfirm git curl zsh
+  else
+    return 1
+  fi
+}
+
 install_linux_deps() {
   have git && have curl && have zsh && { ok "git, curl et zsh présents"; return; }
-  # Pas d'indicateur animé ici : sudo peut demander le mot de passe.
-  cursor_on
-  if have apt-get; then
-    run sudo apt-get update -y
-    run sudo apt-get install -y git curl zsh
-  elif have dnf; then
-    run sudo dnf install -y git curl zsh
-  elif have pacman; then
-    run sudo pacman -Sy --noconfirm git curl zsh
-  else
-    die "gestionnaire de paquets inconnu : installe git, curl et zsh à la main"
-  fi
-  if [ "$FULL" -eq 1 ]; then cursor_off; fi
+  if [ "$DRY_RUN" -eq 1 ]; then info "installerait git, curl et zsh"; return; fi
+  # Hors scène : sudo peut demander le mot de passe.
+  with_plain_screen linux_packages || die "installe git, curl et zsh à la main"
   ok "git, curl et zsh installés"
 }
 
@@ -1297,20 +1462,71 @@ load_brew() {
   return 1
 }
 
+# L'installeur officiel, sans aucune question : il lui faut un sudo déjà ouvert.
+# Sur un Mac vierge il installe aussi les outils en ligne de commande Xcode.
+brew_bootstrap() {
+  NONINTERACTIVE=1 /bin/bash -c \
+    "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+}
+
+# Le même en mode interactif, plein écran rendu : solution de repli.
+brew_bootstrap_interactive() {
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+}
+
+# Demande le mot de passe une seule fois, hors scène.
+sudo_login() {
+  printf "\n  %sHomebrew a besoin des droits administrateur pour s'installer.%s\n" "$B" "$R"
+  printf "  Tape le mot de passe de ta session macOS (rien ne s'affiche pendant la saisie).\n\n"
+  sudo -v
+}
+
+# sudo oublie le mot de passe au bout de cinq minutes, et l'installeur en a
+# encore besoin après le long téléchargement des outils Xcode : on le rafraîchit.
+sudo_keepalive() {
+  ( while kill -0 "$$" 2>/dev/null; do sudo -n true 2>/dev/null || exit 0; sleep 50; done ) &
+  KEEPALIVE_PID=$!
+}
+
+sudo_release() {
+  if [ -n "$KEEPALIVE_PID" ]; then
+    kill "$KEEPALIVE_PID" 2>/dev/null || true
+    KEEPALIVE_PID=""
+  fi
+}
+
+# Les nouveaux terminaux doivent trouver brew : l'installeur ne touche pas à ~/.zprofile.
+brew_profile() {
+  local file="$HOME/.zprofile" prefix
+  if grep -qs 'brew shellenv' "$file"; then return 0; fi
+  if [ "$DRY_RUN" -eq 1 ]; then info "ajouterait Homebrew à ~/.zprofile"; return 0; fi
+  prefix="$(brew --prefix)"
+  printf '\neval "$(%s/bin/brew shellenv)"\n' "$prefix" >>"$file"
+  ok "Homebrew ajouté à ~/.zprofile"
+}
+
 ensure_brew() {
   if have brew || load_brew; then
     ok "Homebrew"
+    brew_profile
     return
   fi
   [ "$DRY_RUN" -eq 1 ] && { info "installerait Homebrew"; return; }
   confirm "Homebrew est absent. L'installer (demande ton mot de passe) ?" \
     || die "Homebrew est nécessaire pour les composants macOS"
-  # Lancé tel quel, sans indicateur animé : l'installeur demande le mot de passe.
-  cursor_on
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-  if [ "$FULL" -eq 1 ]; then cursor_off; fi
+
+  # Seule la saisie du mot de passe quitte la scène ; l'installation y revient.
+  with_plain_screen sudo_login || die "droits administrateur refusés : impossible d'installer Homebrew"
+  sudo_keepalive
+  info "Homebrew et les outils Xcode se téléchargent : compter 5 à 20 minutes"
+  if ! spin "Homebrew" brew_bootstrap; then
+    info "nouvel essai avec l'installeur interactif"
+    with_plain_screen brew_bootstrap_interactive || die "l'installation de Homebrew a échoué"
+    ok "Homebrew"
+  fi
+  sudo_release
   load_brew || die "Homebrew installé mais introuvable"
-  ok "Homebrew"
+  brew_profile
 }
 
 brew_formula() {
@@ -1381,7 +1597,13 @@ install_shell() {
   zsh_path="$(command -v zsh || true)"
   if [ -n "$zsh_path" ] && [ "${SHELL:-}" != "$zsh_path" ] && have chsh; then
     if confirm "Faire de zsh le shell par défaut ?"; then
-      run chsh -s "$zsh_path" || warn "chsh a échoué : lance « chsh -s $zsh_path » à la main"
+      if [ "$DRY_RUN" -eq 1 ]; then
+        run chsh -s "$zsh_path"
+      else
+        # Hors scène : chsh demande le mot de passe.
+        with_plain_screen chsh -s "$zsh_path" \
+          || warn "chsh a échoué : lance « chsh -s $zsh_path » à la main"
+      fi
     fi
   fi
 }
@@ -1504,15 +1726,16 @@ install_macos() {
 summary() {
   local elapsed=$((SECONDS - START_TIME)) line
 
-  if [ "$FULL" -eq 1 ]; then
-    finish_bar
-    if [ "$INTRO" -eq 1 ] && [ "$WARNINGS" -eq 0 ]; then
-      printf '\033[r\033[2J'
-      if [ "$DRY_RUN" -eq 1 ]; then
-        scene outro "✓ simulation terminée" 21
-      else
-        scene outro "✓ installation terminée" 23
-      fi
+  if staged; then
+    # La barre finit de se remplir, puis la scène conclut.
+    event "P${TAB}100"
+    sleep 1.2
+    if [ "$INTRO" -eq 0 ] || [ "$WARNINGS" -gt 0 ]; then
+      stage_end plain
+    elif [ "$DRY_RUN" -eq 1 ]; then
+      stage_end ok "✓ simulation terminée" 21
+    else
+      stage_end ok "✓ installation terminée" 23
     fi
     leave_fullscreen
   fi
@@ -1551,16 +1774,18 @@ main() {
   parse_args "$@"
   enter_fullscreen || banner
   if [ "$DRY_RUN" -eq 1 ]; then
-    emit "  ${YLW}mode simulation : aucune modification${R}"
+    emit "  ${YLW}mode simulation : aucune modification${R}" "mode simulation : aucune modification"
   fi
-  emit "  Composants :$B ${SELECTED# }$R"
+  emit "  Composants :$B ${SELECTED# }$R" "composants : ${SELECTED# }"
 
   step "Préparation"
   if is_macos; then
-    ensure_clt
+    # Homebrew d'abord : sur un Mac vierge, son installeur apporte les outils Xcode
+    # sans fenêtre à cliquer. ensure_clt ne fait alors plus que constater.
     if [ "${SELECTED# }" != "shell" ]; then
       ensure_brew
     fi
+    ensure_clt
   else
     install_linux_deps
   fi

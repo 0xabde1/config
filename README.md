@@ -2,7 +2,7 @@
 
 Mon poste macOS, installable en une commande : tiling, barre, terminal, shell.
 
-![L'installeur en plein écran : scène d'ouverture, tableau de bord, scène de fin](assets/install.gif)
+![L'installeur en plein écran : pluie de caractères, le logo s'allume, le journal défile derrière lui, puis le final](assets/install.gif)
 
 ```sh
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/0xabde1/config/main/install.sh)"
@@ -17,7 +17,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/0xabde1/config/main/inst
 
 ## Installation
 
-Le script installe Homebrew s'il manque, puis les apps, les polices et les configs. Rien n'est écrasé sans filet : chaque fichier remplacé est d'abord copié dans `~/.config-backup/<date>/`.
+Le script installe Homebrew et les outils Xcode s'ils manquent, puis les apps, les polices et les configs. Rien n'est écrasé sans filet : chaque fichier remplacé est d'abord copié dans `~/.config-backup/<date>/`.
 
 Pour voir ce qu'il ferait sans toucher à rien :
 
@@ -44,7 +44,7 @@ Tous sont installés par défaut ; on peut n'en nommer que certains, par exemple
 |:--|:--|
 | `-n`, `--dry-run` | affiche ce qui serait fait, sans rien modifier |
 | `-y`, `--yes` | répond oui à toutes les questions |
-| `--no-intro` | plein écran, mais sans les scènes d'ouverture et de fin |
+| `--no-intro` | plein écran, mais sans l'ouverture ni le final |
 | `--no-fullscreen` | affichage ligne à ligne, avec les indicateurs animés |
 | `--no-anim` | aucune animation |
 | `-h`, `--help` | l'aide |
@@ -53,18 +53,22 @@ Variables d'environnement : `REPO_URL` et `REPO_DIR` (clone du dépôt, `~/.mac-
 
 ### À savoir
 
+- **Mac vierge** : rien à préparer. Le script tourne dans le Terminal d'origine, demande le mot de passe une seule fois, puis installe Homebrew et les outils en ligne de commande Xcode sans quitter la scène. Compter 5 à 20 minutes pour cette étape. Il ajoute aussi Homebrew à `~/.zprofile`.
 - Au premier lancement, macOS demande d'autoriser AeroSpace dans Réglages › Confidentialité › Accessibilité. Le script attend une minute, puis indique la commande à relancer.
+- La scène peint son propre fond noir, quel que soit le thème du terminal. `CONFIG_BG=` (vide) garde le fond du terminal, transparence comprise ; `CONFIG_BG=233` choisit une autre couleur de la palette 256.
 - Le plein écran demande une fenêtre d'au moins 72 × 24 ; en dessous, sans terminal ou avec `NO_COLOR`, le script repasse seul en mode ligne.
 - `Ctrl-C` rend le terminal dans son état normal et réaffiche le journal.
 - Sous Linux, seul `shell` est installé.
 
 ## L'installeur
 
-Tout tient dans `install.sh`, sans dépendance : du bash compatible avec la version 3.2 livrée par macOS, et awk pour les scènes.
+Tout tient dans `install.sh`, sans dépendance ni police particulière : du bash compatible avec la version 3.2 livrée par macOS, awk pour la scène, et seulement des caractères Unicode courants (braille, blocs, filets). Il s'affiche donc tel quel dans le Terminal d'un Mac neuf.
 
-- **Plein écran du début à la fin.** L'écran alternatif est découpé en un en-tête fixe, un journal qui défile et un pied avec la progression. À la sortie, le journal complet est réaffiché dans le terminal normal : rien ne se perd.
-- **Le logo est calculé, pas stocké.** La sphère tramée de l'avatar est redessinée à chaque image en points braille, à travers une trame de Bayer. C'est ce qui permet de faire tourner la lumière, de mettre une lune en orbite, de réduire la sphère et de l'envoyer dans l'en-tête.
-- **Une scène par issue.** Ouverture, fin avec feu d'artifice, et sphère rouge qui vacille si une étape échoue. Dans ce cas, les dernières lignes de la commande fautive sont affichées.
+- **Une seule scène, du début à la fin.** Une pluie de caractères s'écarte, le logo s'allume, reste au centre pendant toute l'installation, puis conclut. Le journal défile en fond, en vert sombre : il part du bas de l'écran, remonte et passe derrière la sphère, la ligne la plus récente étant la plus lumineuse. La tâche en cours et la progression s'affichent sous le logo. À la sortie, le journal complet est réaffiché dans le terminal normal : rien ne se perd.
+- **Le logo est calculé, pas stocké.** La sphère tramée de l'avatar est redessinée à chaque image en points braille, à travers une trame de Bayer. C'est ce qui permet de faire tourner la lumière (un tour complet à chaque étape) et de mettre une lune en orbite.
+- **bash installe, awk dessine.** La scène est un processus awk qui tourne en parallèle ; bash lui envoie des événements (ligne de journal, tâche, étape, question) par un simple fichier, relu à chaque image.
+- **Une conclusion par issue.** Feu d'artifice si tout s'est bien passé, sphère rouge qui vacille si une étape échoue. Dans ce cas, les dernières lignes de la commande fautive sont affichées.
+- **Les questions se posent dans la scène**, et une touche suffit. Seules les commandes qui demandent un mot de passe (installeur Homebrew, `chsh`) reprennent l'écran le temps de s'exécuter.
 
 ## AeroSpace
 
