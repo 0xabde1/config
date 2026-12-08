@@ -136,6 +136,14 @@ automatically-unhide-macos-hidden-apps = false
     run = 'layout floating'
 
 [[on-window-detected]]
+    if.app-id = 'com.apple.MobileSMS'
+    run = 'layout floating'
+
+[[on-window-detected]]
+    if.app-id = 'net.whatsapp.WhatsApp'
+    run = 'layout floating'
+
+[[on-window-detected]]
     if.app-id = 'com.apple.systemuiserver'
     run = 'layout floating'
 
