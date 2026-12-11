@@ -28,7 +28,7 @@ git clone https://github.com/0xabde1/config.git && cd config
 
 ### Composants
 
-Tous sont installés par défaut ; on peut n'en nommer que certains, par exemple `./install.sh shell ghostty`.
+Lancé sans rien préciser, le script ouvre un menu après l'ouverture : on coche ce qu'on veut installer (flèches, espace, entrée), on choisit un par un les réglages macOS, et on peut basculer en simulation. Pour s'en passer, nommer les composants (`./install.sh shell ghostty`) ou tout prendre avec `--yes`.
 
 | composant | ce qu'il installe |
 |:--|:--|
@@ -36,14 +36,14 @@ Tous sont installés par défaut ; on peut n'en nommer que certains, par exemple
 | `ghostty` | Ghostty, Hack Nerd Font, la config |
 | `aerospace` | AeroSpace, `~/.aerospace.toml`, `~/.config/aerospace-apply.sh` |
 | `sketchybar` | SketchyBar, Lua (épinglé), SbarLua, polices et outils des widgets |
-| `macos` | barre de menus et Dock masqués, fenêtres groupées par app dans Mission Control (demande confirmation) |
+| `macos` | barre de menus masquée, Dock masqué, fenêtres groupées par app dans Mission Control (chacun au choix dans le menu) |
 
 ### Options
 
 | option | effet |
 |:--|:--|
 | `-n`, `--dry-run` | affiche ce qui serait fait, sans rien modifier |
-| `-y`, `--yes` | répond oui à toutes les questions |
+| `-y`, `--yes` | installe tout sans menu et répond oui à toutes les questions |
 | `--no-intro` | plein écran, mais sans l'ouverture ni le final |
 | `--no-fullscreen` | affichage ligne à ligne, avec les indicateurs animés |
 | `--no-anim` | aucune animation |

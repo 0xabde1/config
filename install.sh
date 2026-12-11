@@ -26,6 +26,11 @@ ANIMATE=1       # indicateurs animés
 WANT_FULL=1     # scène plein écran
 INTRO=1         # ouverture et final de la scène
 SELECTED=""
+EXPLICIT=0      # 1 si des composants ont été nommés sur la ligne de commande
+CHOSEN=0        # 1 si le choix a été fait dans le menu
+MAC_MENUBAR=1   # réglages macOS retenus
+MAC_DOCK=1
+MAC_EXPOSE=1
 SRC=""          # dossier du dépôt, fixé par locate_repo
 WARNINGS=0
 TODO=""         # étapes manuelles rappelées dans le bilan
@@ -389,7 +394,7 @@ usage() {
   cat <<EOF
 Usage : install.sh [options] [composants]
 
-Composants (tous par défaut) :
+Composants (sans en nommer, un menu propose de choisir) :
   shell       Oh My Zsh, Powerlevel10k, plugins, .zshrc, .aliases.zsh, .p10k.zsh
   ghostty     terminal Ghostty et sa config
   aerospace   gestionnaire de fenêtres AeroSpace et ses raccourcis
@@ -398,7 +403,7 @@ Composants (tous par défaut) :
 
 Options :
   -n, --dry-run        affiche ce qui serait fait, sans rien modifier
-  -y, --yes            répond oui à toutes les questions
+  -y, --yes            installe tout et répond oui à toutes les questions
       --no-intro       plein écran, mais sans l'ouverture ni le final
       --no-fullscreen  affichage ligne à ligne, avec les indicateurs animés
       --no-anim        aucune animation (automatique hors terminal ou avec NO_COLOR)
@@ -1096,8 +1101,56 @@ function bg_build(   i) {
   for (i = 1; i <= NBG; i++) { bg_row(i); out = out ROWSTR[BGR[i]] }
 }
 
+# ── menu de choix ──
+
+function pad(s, n) { return s rep(" ", n - dispw(s)) }
+
+# Dessine le menu devant la sphère. Chaque entrée arrive sous la forme
+# « état|retrait|libellé|description » ; état : 1 coché, 0 décoché, a action.
+function menu_draw(   i, r, c, cell, parts, st, line, k, hint) {
+  MW = W - 8 < 60 ? W - 8 : 60
+  MLEFT = int((W - MW) / 2) + 1
+  if (!MTOP) {
+    # Sous le titre s'il y a la place, sinon au milieu de l'écran, titre masqué.
+    MTOP = TR + 5
+    if (MTOP + MN > H - 2) MTOP = int((H - MN - 1) / 2) + 1
+    if (MTOP < 3) MTOP = 3
+    MHIDE = MTOP <= TR + 4
+    if (MHIDE) for (k = 0; k < 4; k++) title_clear_row(TR + k)
+    for (r = MTOP - 1; r <= MTOP + MN + 1; r++)
+      for (c = MLEFT - 2; c <= MLEFT + MW + 1; c++) {
+        cell = ballcell(r, c)
+        if (cell >= 0 && !(cell in MASK)) { MASK[cell] = 1; MM[cell] = 1 }
+      }
+    out = out at(MTOP - 1, MLEFT - 2) rep(" ", MW + 4)
+  }
+  for (i = 1; i <= MN; i++) {
+    split(MI[i], parts, "|")
+    st = parts[1]
+    r = MTOP + i - 1
+    line = rep(" ", parts[2] + 0) (st == "1" ? "[x] " : (st == "0" ? "[ ] " : "")) pad(parts[3], parts[2] > 0 ? 16 : 13) " "
+    out = out at(r, MLEFT - 2) rep(" ", MW + 4) at(r, MLEFT)
+    if (i - 1 == MCUR) out = out "\033[1m" fg(231) "▸ " line "\033[22m" fg(84) parts[4]
+    else out = out fg(st == "0" ? 65 : 48) "  " line fg(st == "0" ? 23 : 29) parts[4]
+  }
+  hint = "↑↓ choisir   espace cocher   entrée lancer   q quitter"
+  out = out at(MTOP + MN, MLEFT - 2) rep(" ", MW + 4) at(MTOP + MN + 1, MLEFT - 2) rep(" ", MW + 4) \
+    at(MTOP + MN + 1, int((W - dispw(hint)) / 2) + 1) fg(65) hint
+}
+
+# Referme le menu : la sphère reprend sa place, le titre revient s'il était masqué.
+function menu_close(   r, cell) {
+  if (!MTOP) return
+  for (r = MTOP - 1; r <= MTOP + MN + 1; r++) out = out at(r, MLEFT - 2) rep(" ", MW + 4)
+  for (cell in MM) { delete MASK[cell]; LAST[cell] = -1 }
+  split("", MM)
+  MTOP = 0
+  if (MHIDE) title_draw(TR, TC, 999, TCOL, -99)
+  MHIDE = 0
+}
+
 # Un événement envoyé par l'installeur.
-function handle(line,   n, k) {
+function handle(line,   n, k, i) {
   n = split(line, EF, "\t")
   k = EF[1]
   if (k == "L") {
@@ -1115,6 +1168,13 @@ function handle(line,   n, k) {
   else if (k == "A") ASK = EF[2]
   else if (k == "a") ASK = ""
   else if (k == "W") GLF = 4
+  else if (k == "M") {
+    MCUR = EF[2] + 0
+    MN = n - 2
+    for (i = 1; i <= MN; i++) MI[i] = EF[i + 2]
+    MENU = 1; MDIRTY = 1
+  }
+  else if (k == "m") { MENU = 0; MDIRTY = 1 }
   else if (k == "Q") { QUIT = EF[2]; QMSG = EF[3]; QW = EF[4] + 0 }
 }
 
@@ -1146,8 +1206,9 @@ function ui_draw(   txt, col, el, bw, filled, i, bar, info, clock, sh) {
 }
 
 # Boucle du direct : la sphère respire, une lune tourne, le journal défile en fond.
-function live(   a) {
+function live(   a, hidden) {
   SHINE = 999
+  MGAIN = 1
   while (QUIT == "") {
     F++
     srand(); NOW = srand()
@@ -1156,21 +1217,32 @@ function live(   a) {
     else a = -0.72 + sin(F / 70 * 6.2832) * 0.25
     light(a)
     moon_erase()
-    ball_draw(1, 0)
+    if (MDIRTY) {
+      if (MENU) menu_draw(); else menu_close()
+      MDIRTY = 0
+    }
+    # Menu ouvert : la sphère s'efface à moitié derrière lui.
+    if (MENU && MGAIN > 0.4) MGAIN -= 0.1
+    if (!MENU && MGAIN < 1) MGAIN += 0.1
+    ball_draw(MGAIN, 0)
+    hidden = MENU && MHIDE
     if (GLF > 0) {
-      if (GLF % 2 == 0) glitch(); else unglitch()
+      if (!hidden) { if (GLF % 2 == 0) glitch(); else unglitch() }
       GLF--
     } else if (SHINE <= TW + 8) {
-      title_draw(TR, TC, 999, TCOL, SHINE)
+      if (!hidden) title_draw(TR, TC, 999, TCOL, SHINE)
       SHINE += 3
     }
     if (BGDIRTY) { bg_build(); BGDIRTY = 0 }
     else if (NEWF > 0) { bg_row(1); out = out ROWSTR[BGR[1]] }
     if (NEWF > 0) NEWF--
-    moon_draw(3.5 + F / 90 * 6.2832)
-    ui_draw()
+    if (!MENU) {
+      moon_draw(3.5 + F / 90 * 6.2832)
+      ui_draw()
+    }
     poll(0.07)
   }
+  menu_close()
   unglitch()
   moon_erase()
   ball_draw(1, 0)
@@ -1249,7 +1321,7 @@ BEGIN {
   split("35 41 48 84", PALC, " "); TCOL = 84
   split("48 41 35 29 23 22 16 16", FADE, " ")
   BLANK = rep(" ", W - 1)
-  QUIT = ""; ASK = ""; TASK = ""; STEPN = 0; STEPT = 0
+  QUIT = ""; ASK = ""; TASK = ""; STEPN = 0; STEPT = 0; MENU = 0; MTOP = 0
   # Fond imposé : les effacements qui suivent remplissent l'écran de cette couleur.
   if (bg != "") printf "\033[48;5;%sm\033[2J", bg
 
@@ -1385,6 +1457,114 @@ leave_fullscreen() {
   fi
 }
 
+# ───────────────────────────── choix ─────────────────────────────
+# Sans composant nommé sur la ligne de commande, on demande quoi installer :
+# un menu dans la scène, ou une question par composant en mode ligne.
+
+MENU_LABEL=("Shell" "Ghostty" "AeroSpace" "SketchyBar" "macOS" "barre de menus" "Dock" "Mission Control" "Simulation" "Lancer l'installation")
+MENU_DESC=("zsh, Oh My Zsh, Powerlevel10k" "terminal, Hack Nerd Font" "fenêtres en tuiles" "barre en îlots"
+  "réglages système :" "masquée (SketchyBar la remplace)" "masqué" "fenêtres groupées par app"
+  "tout montrer sans rien modifier" "")
+MENU_INDENT=(0 0 0 0 0 4 4 4 0 0)
+MENU_ON=(1 1 1 1 1 1 1 1 0 a)
+MENU_CUR=0
+
+menu_event() {
+  local line="M$TAB$MENU_CUR" i=0
+  while [ "$i" -lt "${#MENU_LABEL[@]}" ]; do
+    line="$line$TAB${MENU_ON[$i]}|${MENU_INDENT[$i]}|${MENU_LABEL[$i]}|${MENU_DESC[$i]}"
+    i=$((i + 1))
+  done
+  event "$line"
+}
+
+# Reporte les cases du menu dans les réglages de l'installation.
+menu_apply() {
+  local i=0 name
+  SELECTED=""
+  for name in $ALL_COMPONENTS; do
+    if [ "${MENU_ON[$i]}" = 1 ]; then SELECTED="$SELECTED $name"; fi
+    i=$((i + 1))
+  done
+  MAC_MENUBAR="${MENU_ON[5]}"; MAC_DOCK="${MENU_ON[6]}"; MAC_EXPOSE="${MENU_ON[7]}"
+  DRY_RUN="${MENU_ON[8]}"
+  CHOSEN=1
+}
+
+# Menu dans la scène : flèches ou j/k pour se déplacer, espace pour cocher.
+choose_on_stage() {
+  local key rest last=$(( ${#MENU_LABEL[@]} - 1 ))
+  MENU_ON[8]="$DRY_RUN"
+  while :; do
+    menu_event
+    IFS= read -r -s -n 1 key </dev/tty || key="q"
+    case "$key" in
+      $'\033')
+        rest=""
+        IFS= read -r -s -n 2 -t 1 rest </dev/tty || true
+        case "$rest" in
+          "[A"|"OA") key="k" ;;
+          "[B"|"OB") key="j" ;;
+          *) key="?" ;;
+        esac ;;
+    esac
+    case "$key" in
+      k) MENU_CUR=$(( (MENU_CUR + last) % (last + 1) )) ;;
+      j) MENU_CUR=$(( (MENU_CUR + 1) % (last + 1) )) ;;
+      " ")
+        if [ "$MENU_CUR" -eq "$last" ]; then break; fi
+        MENU_ON[$MENU_CUR]=$(( 1 - ${MENU_ON[$MENU_CUR]} )) ;;
+      "") break ;;
+      q|Q) INTERRUPTED=1; exit 130 ;;
+    esac
+  done
+  event "m"
+  menu_apply
+}
+
+# Mode ligne : une question par composant, oui par défaut.
+ask_default_yes() {
+  local answer
+  printf '  %s?%s %s %s[O/n]%s ' "$CYN" "$R" "$1" "$D" "$R"
+  IFS= read -r answer </dev/tty || answer=""
+  case "$answer" in n|N|non|no) return 1 ;; *) return 0 ;; esac
+}
+
+choose_in_lines() {
+  local i=0
+  while [ "$i" -lt 5 ]; do
+    if ask_default_yes "Installer ${MENU_LABEL[$i]} (${MENU_DESC[$i]%% :}) ?"; then MENU_ON[$i]=1; else MENU_ON[$i]=0; fi
+    i=$((i + 1))
+  done
+  MENU_ON[8]="$DRY_RUN"
+  menu_apply
+  # Les trois réglages macOS seront confirmés ensemble, au moment de les appliquer.
+  CHOSEN=0
+  printf '\n'
+}
+
+# Demande quoi installer, sauf si la ligne de commande l'a déjà dit.
+choose() {
+  [ "$EXPLICIT" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ] && is_macos || return 0
+  ( : </dev/tty ) 2>/dev/null || return 0
+  if staged; then choose_on_stage; else choose_in_lines; fi
+  if [ -z "$SELECTED" ]; then
+    if staged; then stage_end plain; leave_fullscreen; fi
+    printf '  Rien à installer.\n'
+    exit 0
+  fi
+}
+
+# Nombre d'étapes affichées par la jauge : préparation + composants + démarrage.
+count_steps() {
+  local name
+  STEP_TOTAL=1
+  for name in $ALL_COMPONENTS; do
+    if wants "$name"; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
+  done
+  if wants aerospace || wants sketchybar; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
+}
+
 # ───────────────────────────── préparation ─────────────────────────────
 
 parse_args() {
@@ -1397,7 +1577,7 @@ parse_args() {
       --no-fullscreen) WANT_FULL=0 ;;
       --no-intro)      INTRO=0 ;;
       -h|--help)       usage; exit 0 ;;
-      shell|ghostty|aerospace|sketchybar|macos) SELECTED="$SELECTED $arg" ;;
+      shell|ghostty|aerospace|sketchybar|macos) SELECTED="$SELECTED $arg"; EXPLICIT=1 ;;
       *) usage >&2; die "argument inconnu : $arg" ;;
     esac
   done
@@ -1408,13 +1588,6 @@ parse_args() {
     fi
     SELECTED="shell"
   fi
-
-  # Nombre d'étapes affichées par la jauge : préparation + composants + démarrage.
-  STEP_TOTAL=1
-  for arg in $ALL_COMPONENTS; do
-    if wants "$arg"; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
-  done
-  if wants aerospace || wants sketchybar; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
 }
 
 linux_packages() {
@@ -1712,18 +1885,32 @@ start_desktop() {
 
 install_macos() {
   step "Réglages macOS"
-  info "barre de menus masquée (SketchyBar la remplace), Dock masqué,"
-  info "fenêtres groupées par app dans Mission Control (conseillé par AeroSpace)"
-  if ! confirm "Appliquer ces trois réglages système ?"; then
-    info "réglages système laissés tels quels"
+  if [ "$CHOSEN" -eq 0 ]; then
+    # Pas de menu : les trois réglages sont proposés ensemble.
+    info "barre de menus masquée (SketchyBar la remplace), Dock masqué,"
+    info "fenêtres groupées par app dans Mission Control (conseillé par AeroSpace)"
+    if ! confirm "Appliquer ces trois réglages système ?"; then
+      info "réglages système laissés tels quels"
+      return
+    fi
+  elif [ "$MAC_MENUBAR$MAC_DOCK$MAC_EXPOSE" = 000 ]; then
+    info "aucun réglage système coché"
     return
   fi
-  run defaults write NSGlobalDomain _HIHideMenuBar -bool true
-  run defaults write com.apple.dock autohide -bool true
-  run defaults write com.apple.dock expose-group-apps -bool true
-  run killall Dock
-  ok "réglages appliqués"
-  todo "Fermer puis rouvrir la session pour que la barre de menus se masque partout."
+  if [ "$MAC_MENUBAR" -eq 1 ]; then
+    run defaults write NSGlobalDomain _HIHideMenuBar -bool true
+    ok "barre de menus masquée"
+    todo "Fermer puis rouvrir la session pour que la barre de menus se masque partout."
+  fi
+  if [ "$MAC_DOCK" -eq 1 ]; then
+    run defaults write com.apple.dock autohide -bool true
+    ok "Dock masqué"
+  fi
+  if [ "$MAC_EXPOSE" -eq 1 ]; then
+    run defaults write com.apple.dock expose-group-apps -bool true
+    ok "fenêtres groupées par app dans Mission Control"
+  fi
+  if [ "$MAC_DOCK$MAC_EXPOSE" != 00 ]; then run killall Dock; fi
 }
 
 summary() {
@@ -1776,6 +1963,8 @@ summary() {
 main() {
   parse_args "$@"
   enter_fullscreen || banner
+  choose
+  count_steps
   if [ "$DRY_RUN" -eq 1 ]; then
     emit "  ${YLW}mode simulation : aucune modification${R}" "mode simulation : aucune modification"
   fi
