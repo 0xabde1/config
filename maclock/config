@@ -1,0 +1,10 @@
+# maclock — config perso (0xabde1)
+style = gif
+gif = ~/.config/maclock/banner-transparent.gif
+background = #081008
+accent = #5cff8a
+hybrid_minutes = 30
+ui = clock
+gif_layout = center
+verify_color = #1e8f4e
+gif_background = ~/.config/maclock/topo-vert-sommet.png
