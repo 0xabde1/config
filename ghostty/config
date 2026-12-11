@@ -25,6 +25,10 @@ cursor-style = bar
 cursor-style-blink = true
 minimum-contrast = 3.0
 # <<< ghostty-studio
+# accent logo 0xabde1 (hors bloc studio) : vert ANSI + curseur calés sur le logo fastfetch
+palette = 2=#3fbf68
+palette = 10=#5cff8a
+cursor-color = #5cff8a
 
 window-colorspace = display-p3
 

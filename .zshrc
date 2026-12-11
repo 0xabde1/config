@@ -1,3 +1,6 @@
+# fastfetch tout en haut (avant l'instant prompt) : logo + prompt apparaissent d'un seul bloc
+[[ -o interactive && -t 1 ]] && command -v fastfetch >/dev/null && fastfetch
+
 # --- Powerlevel10k instant prompt (doit rester en haut) ---
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"

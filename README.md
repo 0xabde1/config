@@ -120,6 +120,14 @@ mkdir -p ~/.config/ghostty && cp ghostty/config ~/.config/ghostty/config
 
 Splits sur `⌘D` / `⌘⇧D`, navigation entre splits sur `⌘` + `H` `J` `K` `L`.
 
+## Fond d'écran
+
+`wallpapers/` : carte topographique vert sombre, volontairement calme pour rester lisible derrière des terminaux transparents. Une version par écran (1920×1080 à lignes épaissies pour un écran externe, 3024×1964 pour l'écran du Mac, 3840×2160 pour MacLock). `./install.sh ghostty` les copie dans `~/Pictures/Wallpapers/vert` ; le choix se fait à la main dans Réglages → Fond d'écran. `make.py` les régénère (numpy + Pillow).
+
+## MacLock
+
+`maclock/` : config de [MacLock](https://github.com/0xabde1/maclock), bannière animée sur la carte topographique. À copier dans `~/.config/maclock`.
+
 ## Shell
 
 ```sh
@@ -127,6 +135,8 @@ Splits sur `⌘D` / `⌘⇧D`, navigation entre splits sur `⌘` + `H` `J` `K` `
 ```
 
 Installe Oh My Zsh, Powerlevel10k et les plugins (`zsh-autosuggestions`, `zsh-syntax-highlighting`, `fast-syntax-highlighting`), puis copie `.zshrc`, `.aliases.zsh` et `.p10k.zsh` dans `~` en sauvegardant les fichiers existants.
+
+Installe aussi `fastfetch` avec le logo animé : `fastfetch/logo.kitty` contient les 48 images de `banner.gif` au format du protocole graphique Kitty, que Ghostty (≥ 1.4) anime lui-même en boucle. Pour changer de GIF ou de taille : `python3 make-anim.py banner.gif logo.kitty 15 0 512` (Pillow requis), puis ajuster `width`/`height` dans `config.jsonc`. Le vert du logo (`#5CFF8A`) est repris par le prompt et par la palette de Ghostty.
 
 ## Crédits
 

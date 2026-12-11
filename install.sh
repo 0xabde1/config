@@ -1767,6 +1767,12 @@ install_shell() {
     install_file "$SRC/$file" "$HOME/$file"
   done
 
+  # fastfetch : logo animé (protocole graphique Kitty, Ghostty >= 1.4)
+  brew_formula fastfetch
+  for file in config.jsonc logo.kitty make-anim.py banner.gif; do
+    install_file "$SRC/fastfetch/$file" "$HOME/.config/fastfetch/$file"
+  done
+
   zsh_path="$(command -v zsh || true)"
   if [ -n "$zsh_path" ] && [ "${SHELL:-}" != "$zsh_path" ] && have chsh; then
     if confirm "Faire de zsh le shell par défaut ?"; then
@@ -1786,6 +1792,13 @@ install_ghostty() {
   brew_cask ghostty
   brew_cask font-hack-nerd-font
   install_file "$SRC/ghostty/config" "$HOME/.config/ghostty/config"
+
+  # Fonds d'écran assortis (terminaux transparents) : copiés, à choisir à la main.
+  local wp
+  for wp in "$SRC"/wallpapers/*.png; do
+    install_file "$wp" "$HOME/Pictures/Wallpapers/vert/$(basename "$wp")"
+  done
+  todo "Fond d'écran : Réglages → Fond d'écran → ~/Pictures/Wallpapers/vert (1920x1080 écran externe, 3024x1964 écran du Mac)."
 }
 
 install_aerospace() {
