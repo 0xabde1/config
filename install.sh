@@ -1621,6 +1621,9 @@ install_aerospace() {
   install_file "$SRC/aerospace/aerospace.toml" "$HOME/.aerospace.toml"
   install_file "$SRC/aerospace/apply.sh" "$HOME/.config/aerospace-apply.sh"
   run chmod +x "$HOME/.config/aerospace-apply.sh"
+  # ⌥chiffre : bureaux indépendants par écran
+  install_file "$SRC/aerospace/ws.sh" "$HOME/.config/aerospace/ws.sh"
+  run chmod +x "$HOME/.config/aerospace/ws.sh"
 }
 
 install_sketchybar() {

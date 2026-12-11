@@ -81,7 +81,7 @@ M.spaces = function(spec, ctx)
       },
       background = bg,
       padding_left = dots and 3 or 1, padding_right = dots and 3 or 1,
-      click_script = "aerospace workspace " .. i,
+      click_script = "$HOME/.config/aerospace/ws.sh focus " .. i,
     } }
   end
 
@@ -96,9 +96,14 @@ M.spaces = function(spec, ctx)
         if not windows then return end
         local f = focused_s:gsub("%s+", "")
         if f ~= "" then focused = f end
+        -- Bureaux par écran : "3" (écran externe) ou "b3" (écran intégré). La barre
+        -- montre le jeu de l'écran actif ; prefix = "" ou "b".
+        local prefix, focused_n = focused:match("^(%a*)(%d+)$")
+        prefix = prefix or ""
         local apps, seen = {}, {}
         for ws, app in windows:gmatch("([^|\n]+)|([^\n]+)") do
-          local idx = tonumber((ws:gsub("%s+", "")))
+          local wp, wn = ws:gsub("%s+", ""):match("^(%a*)(%d+)$")
+          local idx = (wp == prefix) and tonumber(wn) or nil
           app = app:gsub("^%s+", ""):gsub("%s+$", "")
           if idx and idx >= 1 and idx <= 10 then
             seen[idx] = seen[idx] or {}
@@ -112,8 +117,8 @@ M.spaces = function(spec, ctx)
         for ws in visible_s:gmatch("%S+") do visible[ws] = true end
         for i = 1, 10 do
           local id, line = tostring(i), apps[i]
-          local sel = id == focused
-          local show = (line ~= nil) or sel or visible[id] or (S.showEmpty and i <= (S.count or 10))
+          local sel = id == focused_n
+          local show = (line ~= nil) or sel or visible[prefix .. id] or (S.showEmpty and i <= (S.count or 10))
           if ctx.menus_open then show = false end  -- menus de l'app dépliés à la place
           local props = { drawing = show and true or false }
           if dots then

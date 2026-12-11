@@ -25,6 +25,30 @@ default-root-container-orientation = 'auto'
 
 automatically-unhide-macos-hidden-apps = false
 
+# Bureaux indépendants par écran : ⌥chiffre agit sur l'écran actif (voir ~/.config/aerospace/ws.sh).
+#   1..10  -> écran externe (ou seul écran)      b1..b10 -> écran intégré quand un externe est branché
+[workspace-to-monitor-force-assignment]
+    1 = '^(?!built-in)'
+    2 = '^(?!built-in)'
+    3 = '^(?!built-in)'
+    4 = '^(?!built-in)'
+    5 = '^(?!built-in)'
+    6 = '^(?!built-in)'
+    7 = '^(?!built-in)'
+    8 = '^(?!built-in)'
+    9 = '^(?!built-in)'
+    10 = '^(?!built-in)'
+    b1 = 'built-in'
+    b2 = 'built-in'
+    b3 = 'built-in'
+    b4 = 'built-in'
+    b5 = 'built-in'
+    b6 = 'built-in'
+    b7 = 'built-in'
+    b8 = 'built-in'
+    b9 = 'built-in'
+    b10 = 'built-in'
+
 [key-mapping]
     preset = 'qwerty'
 
@@ -37,16 +61,16 @@ automatically-unhide-macos-hidden-apps = false
     outer.top        = [{ monitor."Built-in" = 5 }, 42]   # géré par sketchybar/apply.sh
 
 [mode.main.binding]
-    alt-0 = 'workspace 10'   # ⌥ à
-    alt-1 = 'workspace 1'   # ⌥ &
-    alt-2 = 'workspace 2'   # ⌥ é
-    alt-3 = 'workspace 3'   # ⌥ "
-    alt-4 = 'workspace 4'   # ⌥ '
-    alt-5 = 'workspace 5'   # ⌥ (
-    alt-6 = 'workspace 6'   # ⌥ §
-    alt-7 = 'workspace 7'   # ⌥ è
-    alt-8 = 'workspace 8'   # ⌥ !
-    alt-9 = 'workspace 9'   # ⌥ ç
+    alt-0 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 10'   # ⌥ à
+    alt-1 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 1'   # ⌥ &
+    alt-2 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 2'   # ⌥ é
+    alt-3 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 3'   # ⌥ "
+    alt-4 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 4'   # ⌥ '
+    alt-5 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 5'   # ⌥ (
+    alt-6 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 6'   # ⌥ §
+    alt-7 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 7'   # ⌥ è
+    alt-8 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 8'   # ⌥ !
+    alt-9 = 'exec-and-forget ~/.config/aerospace/ws.sh focus 9'   # ⌥ ç
     alt-a = 'close'   # ⌥ Q
     alt-b = 'balance-sizes'   # ⌥ B
     alt-backtick = 'focus-back-and-forth'   # ⌥ <
@@ -70,16 +94,16 @@ automatically-unhide-macos-hidden-apps = false
     alt-slash = 'layout tiles horizontal vertical'   # ⌥ =
     alt-tab = 'workspace-back-and-forth'   # ⌥ ⇥
     alt-up = 'focus up'   # ⌥ ↑
-    alt-shift-0 = 'move-node-to-workspace 10 --focus-follows-window'   # ⌥⇧ à
-    alt-shift-1 = 'move-node-to-workspace 1 --focus-follows-window'   # ⌥⇧ &
-    alt-shift-2 = 'move-node-to-workspace 2 --focus-follows-window'   # ⌥⇧ é
-    alt-shift-3 = 'move-node-to-workspace 3 --focus-follows-window'   # ⌥⇧ "
-    alt-shift-4 = 'move-node-to-workspace 4 --focus-follows-window'   # ⌥⇧ '
-    alt-shift-5 = 'move-node-to-workspace 5 --focus-follows-window'   # ⌥⇧ (
-    alt-shift-6 = 'move-node-to-workspace 6 --focus-follows-window'   # ⌥⇧ §
-    alt-shift-7 = 'move-node-to-workspace 7 --focus-follows-window'   # ⌥⇧ è
-    alt-shift-8 = 'move-node-to-workspace 8 --focus-follows-window'   # ⌥⇧ !
-    alt-shift-9 = 'move-node-to-workspace 9 --focus-follows-window'   # ⌥⇧ ç
+    alt-shift-0 = 'exec-and-forget ~/.config/aerospace/ws.sh move 10'   # ⌥⇧ à
+    alt-shift-1 = 'exec-and-forget ~/.config/aerospace/ws.sh move 1'   # ⌥⇧ &
+    alt-shift-2 = 'exec-and-forget ~/.config/aerospace/ws.sh move 2'   # ⌥⇧ é
+    alt-shift-3 = 'exec-and-forget ~/.config/aerospace/ws.sh move 3'   # ⌥⇧ "
+    alt-shift-4 = 'exec-and-forget ~/.config/aerospace/ws.sh move 4'   # ⌥⇧ '
+    alt-shift-5 = 'exec-and-forget ~/.config/aerospace/ws.sh move 5'   # ⌥⇧ (
+    alt-shift-6 = 'exec-and-forget ~/.config/aerospace/ws.sh move 6'   # ⌥⇧ §
+    alt-shift-7 = 'exec-and-forget ~/.config/aerospace/ws.sh move 7'   # ⌥⇧ è
+    alt-shift-8 = 'exec-and-forget ~/.config/aerospace/ws.sh move 8'   # ⌥⇧ !
+    alt-shift-9 = 'exec-and-forget ~/.config/aerospace/ws.sh move 9'   # ⌥⇧ ç
     alt-shift-comma = 'move-workspace-to-monitor --wrap-around next'   # ⌥⇧ ;
     alt-shift-down = 'move down'   # ⌥⇧ ↓
     alt-shift-f = 'macos-native-fullscreen'   # ⌥⇧ F
@@ -91,6 +115,7 @@ automatically-unhide-macos-hidden-apps = false
     alt-shift-r = 'mode service'   # ⌥⇧ R
     alt-shift-right = 'move right'   # ⌥⇧ →
     alt-shift-space = 'layout floating tiling'   # ⌥⇧ espace
+    alt-shift-x = 'exec-and-forget open -a ~/Applications/MacLock.app'   # ⌥⇧ X : verrouiller (maclock)
     alt-shift-tab = 'move-node-to-monitor --wrap-around next'   # ⌥⇧ ⇥
     alt-shift-up = 'move up'   # ⌥⇧ ↑
 
